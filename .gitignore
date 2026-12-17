@@ -1,0 +1,3 @@
+# Packaged IDE extension (built by scripts/build-and-install.ps1)
+ide-extension/dist/
+*.vsix

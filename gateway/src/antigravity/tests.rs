@@ -1,0 +1,184 @@
+use super::*;
+use crate::config::{ModelConfig, ProviderConfig};
+use std::sync::Arc;
+
+fn sandbox(dir: &tempfile::TempDir, windows: bool) -> HostEnv {
+    HostEnv {
+        home: dir.path().join("home"),
+        config_dir: dir.path().join("cfg"),
+        appdata: Some(dir.path().join("appdata")),
+        xdg_config_home: Some(dir.path().join("xdg")),
+        shell: "/bin/bash".into(),
+        zdotdir: None,
+        windows,
+        macos: false,
+    }
+}
+
+fn cfg() -> Config {
+    let mut c = Config::default();
+    c.providers.push(ProviderConfig {
+        id: "oai".into(),
+        enabled: true,
+        models: vec![
+            ModelConfig { id: "gpt-6.3-astra".into(), name: "GPT-6.3-Astra".into(), enabled: true, ..Default::default() },
+            ModelConfig { id: "off".into(), enabled: false, ..Default::default() },
+        ],
+        ..Default::default()
+    });
+    c.antigravity.model_prefix = "MoonAGY/".into();
+    c
+}
+
+#[test]
+fn apply_and_remove_preserve_user_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = sandbox(&dir, false);
+    std::fs::create_dir_all(env.home.join(".gemini/antigravity-cli")).unwrap();
+    std::fs::write(env.home.join(".bashrc"), "alias ll='ls -l'\n").unwrap();
+    let settings = env.default_settings_path();
+    std::fs::write(&settings, r#"{"oauth":{"token":"keep-me"},"customModelsConfig":{"customModels":[{"modelName":"gemini-api://other/models/x","label":"Mine"}]}}"#).unwrap();
+    // IDE installed (XDG layout) with JSONC and a real user key
+    let ide_dir = env.xdg_config_home.clone().unwrap().join("Antigravity IDE/User");
+    std::fs::create_dir_all(&ide_dir).unwrap();
+    std::fs::write(ide_dir.join("settings.json"), "{\n // theme\n \"workbench.colorTheme\": \"Dark\",\n \"codeiumDev.languageServerEnv\": {\"GEMINI_API_KEY\": \"real-key\"},\n}").unwrap();
+
+    let c = cfg();
+    let st = apply_sync_with(&c, &env).unwrap();
+    assert!(st.settings_changed);
+    assert!(st.in_sync, "{st:?}");
+    assert_eq!(st.synced_keys, vec!["MoonAGY/GPT-6.3-Astra".to_string()]);
+    assert!(st.backup_exists && st.desktop_hook.installed && st.ide.installed);
+    let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(doc["oauth"]["token"], "keep-me");
+    let models = doc["customModelsConfig"]["customModels"].as_array().unwrap();
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[1]["modelName"], "gemini-api://http://127.0.0.1:24180/models/gpt-6.3-astra");
+
+    let ide: Value = serde_json::from_slice(&std::fs::read(ide_dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(ide["workbench.colorTheme"], "Dark");
+    assert_eq!(ide["jetski.cloudCodeUrl"], "http://127.0.0.1:24180");
+    assert_eq!(ide["codeiumDev.disableOneLS"], true);
+    assert_eq!(ide["codeiumDev.languageServerEnv"]["GEMINI_API_KEY"], "real-key", "never clobber a real key");
+    assert!(!st.ide.in_sync, "real key means the IDE is not routed through moonagy");
+
+    let bashrc = std::fs::read_to_string(env.home.join(".bashrc")).unwrap();
+    assert!(bashrc.starts_with("alias ll") && bashrc.contains(envhook::MARKER_BEGIN));
+    assert!(std::fs::read_to_string(env.config_dir.join("env.sh")).unwrap().contains("ANTIGRAVITY_RESOLVING_ENVIRONMENT"));
+
+    // second apply is a no-op
+    assert!(!apply_sync_with(&c, &env).unwrap().settings_changed);
+
+    let st = remove_sync_with(&c, &env).unwrap();
+    assert!(st.settings_changed);
+    let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(doc["customModelsConfig"]["customModels"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["oauth"]["token"], "keep-me");
+    assert_eq!(std::fs::read_to_string(env.home.join(".bashrc")).unwrap(), "alias ll='ls -l'\n");
+    assert!(!env.config_dir.join("env.sh").exists());
+    let ide: Value = serde_json::from_slice(&std::fs::read(ide_dir.join("settings.json")).unwrap()).unwrap();
+    assert!(ide.get("jetski.cloudCodeUrl").is_none());
+    assert_eq!(ide["codeiumDev.languageServerEnv"]["GEMINI_API_KEY"], "real-key");
+    assert!(!remove_sync_with(&c, &env).unwrap().settings_changed);
+}
+
+#[test]
+fn windows_launcher_never_touches_shell_or_global_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = sandbox(&dir, true);
+    let st = apply_sync_with(&cfg(), &env).unwrap();
+    assert!(st.desktop_hook.installed);
+    let script = std::fs::read_to_string(env.config_dir.join("launch-antigravity.cmd")).unwrap();
+    assert!(script.contains("set \"CLOUD_CODE_URL=http://127.0.0.1:24180\""));
+    assert!(!script.contains("setx"), "must not persist variables globally");
+    assert!(script.contains("\r\n"));
+    assert!(!env.home.join(".profile").exists());
+}
+
+#[test]
+fn broken_cli_settings_are_left_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = sandbox(&dir, true);
+    let settings = env.default_settings_path();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(&settings, "{not json").unwrap();
+    assert!(apply_sync_with(&cfg(), &env).is_err());
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{not json");
+}
+
+#[test]
+fn concurrent_applies_do_not_lose_entries() {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let env = sandbox(&dir, true);
+    let threads: Vec<_> = (0..6)
+        .map(|_| {
+            let env = env.clone();
+            std::thread::spawn(move || apply_sync_with(&cfg(), &env).unwrap())
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let doc: Value = serde_json::from_slice(&std::fs::read(env.default_settings_path()).unwrap()).unwrap();
+    assert_eq!(doc["customModelsConfig"]["customModels"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn sync_lock_excludes_second_holder_across_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = lock_sync_settings(dir.path()).unwrap();
+    let f = std::fs::OpenOptions::new().read(true).write(true).open(dir.path().join(SYNC_LOCK_NAME)).unwrap();
+    assert!(matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+    drop(a);
+    assert!(f.try_lock().is_ok());
+}
+
+#[test]
+fn marker_block_roundtrip() {
+    let block = format!("{}\nX\n{}\n", envhook::MARKER_BEGIN, envhook::MARKER_END);
+    let text = format!("a\n\n{block}\nb\n");
+    assert_eq!(envhook::strip_marker_block(&text), "a\n\nb\n");
+    assert_eq!(envhook::strip_marker_block(&block), "");
+    assert_eq!(envhook::strip_marker_block("plain"), "plain");
+}
+
+#[test]
+fn interactive_hang_detector() {
+    use mcp::detect_interactive_hang_risk as d;
+    assert!(d("vim foo").is_some());
+    assert!(d("git commit").is_some());
+    assert!(d("git commit -m \"x\"").is_none());
+    assert!(d("git rebase -i HEAD~2").is_some());
+    assert!(d("ls -la").is_none());
+    let out = mcp::pre_tool_use_decision(br#"{"toolCall":{"name":"run_command","args":{"CommandLine":"less x"}}}"#);
+    assert!(out.contains("\"ask\""));
+    assert_eq!(mcp::pre_tool_use_decision(b"garbage"), r#"{"decision":"allow"}"#);
+}
+
+#[tokio::test]
+async fn mcp_protocol() {
+    let client = reqwest::Client::new();
+    let base = "http://127.0.0.1:9";
+    assert!(mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"})).await.is_none());
+    let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).await.unwrap();
+    assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 3);
+    let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":2,"method":"nope"})).await.unwrap();
+    assert_eq!(r["error"]["code"], -32601);
+    let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"moonagy_status"}})).await.unwrap();
+    assert_eq!(r["result"]["isError"], true);
+}
+
+#[test]
+fn service_templates_and_errors() {
+    assert!(service::systemd_unit("/opt/my app/moonagy").contains("ExecStart=\"/opt/my app/moonagy\" serve"));
+    assert!(service::launch_agent_plist("/a&b", "/l").contains("<string>/a&amp;b</string>"));
+    assert!(service::windows_startup_vbs(r#"C:\x "y"\moonagy.exe"#).contains(r#"""C:\x ""y""\moonagy.exe"" serve"#));
+    let dir = tempfile::tempdir().unwrap();
+    let fail = |_: &str, args: &[&str]| if args.contains(&"enable") { Err(("exit status: 1".to_string(), b"Failed to connect to bus".to_vec())) } else { Ok(vec![]) };
+    let err = service::install_systemd_user("/bin/moonagy", dir.path(), &fail).unwrap_err().to_string();
+    assert!(err.contains("systemctl --user enable moonagy.service") && err.contains("Failed to connect to bus"));
+    let ok = |_: &str, _: &[&str]| Ok(vec![]);
+    assert!(service::install_systemd_user("/bin/moonagy", dir.path(), &ok).unwrap().contains("moonagy.service"));
+    let launch_fail = |_: &str, args: &[&str]| if args[0] == "bootstrap" || args[0] == "load" { Err(("exit 5".to_string(), vec![])) } else { Ok(vec![]) };
+    assert!(service::install_launch_agent("/bin/moonagy", dir.path(), &launch_fail).unwrap_err().to_string().contains("load fallback"));
+}

@@ -1,0 +1,141 @@
+# Changelog
+
+All notable changes to **moonagy** are documented here. Format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[SemVer](https://semver.org/).
+
+## [2.0.0] - 2026-12-17
+
+### Changed
+- **Rewritten in Rust** (single binary: `tokio` + `axum`, `reqwest`/rustls,
+  `clap`). CLI flags, config format, admin API and plugin are unchanged; the
+  Antigravity plugin is embedded with `include_dir!`. Build with
+  `cargo build --release`; CI and releases moved to the repository root.
+- **No global environment variables.** The Windows installers and IDE
+  extension no longer write `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`,
+  `AICODE_ENDPOINT_URL` or `GEMINI_API_KEY` to the User environment. Antigravity
+  is routed by `launch-antigravity.cmd` (variables for that process only) and
+  the IDE by its own settings; copies left by older versions are removed
+  only while they still hold MoonAGY's values.
+- The IDE extension's master switch now restores the IDE's default routing
+  with `sync-antigravity --remove` instead of clearing global variables.
+
+### Added
+- `gpt-6.3-astra` defaults (272K context, `low` default effort, efforts up to
+  `persistent`) in `chatgpt models`, `add-provider` and Studio quick-add.
+- **Max** and **Ultra** levels in the Antigravity model picker; grouped models
+  now select their own default effort instead of always High.
+- `moonagy chatgpt usage [--force]`.
+
+### Fixed
+- The circuit breaker's half-open probe slot is released when the client
+  disconnects mid-request or mid-stream, so a provider can recover.
+- `chatgpt models` no longer defaults unknown models to their most expensive
+  effort level.
+
+## [1.3.0] - 2026-12-02
+
+### Added
+- **Usage tab with per-provider breakdown and live ChatGPT account quotas**:
+  expandable provider cards (requests, errors, cache hit rate, latency/TTFT,
+  token totals, per-model breakdown), persistent per-account telemetry
+  (`byAccount` with automatic backfill from recent history), and
+  `GET`/`POST /api/v1/chatgpt/usage` querying ChatGPT's
+  `/backend-api/wham/usage` endpoint with 60s caching, 401 refresh retry, and
+  dynamic window labels (5h, 7d, 30d) plus reset countdowns.
+- **ChatGPT multi-account pool & Codex OAuth**: Free/Plus/Pro support via
+  Codex OAuth and `~/.codex/auth.json` import, Fill-First and Round-Robin
+  (sticky window) rotation, automatic cooldowns on HTTP 429, and account
+  reordering/enable controls.
+- **Server-side `ReplayCache`**: bounded, TTL-expiring, thread-safe in-memory
+  cache for Anthropic thinking signatures and official OpenAI Responses
+  encrypted reasoning prefixes (zero disk persistence).
+- **Accurate `settingsChanged` sync status**: `ApplySync` and `RemoveSync`
+  compare on-disk bytes before writing CLI, IDE, and desktop hook files so
+  MoonAGY Studio only suggests restarting Antigravity when settings actually
+  changed.
+- **Bilingual documentation**: refreshed `README.md` and new Vietnamese
+  `README.vi.md` with updated screenshots (Usage, Models, Orchestrator &
+  Executor, Swarm) and Antigravity Additional Terms Section 6 clarity.
+
+### Changed
+- **MoonAGY Studio UX overhaul**: host-native Antigravity theme tokens via
+  `/preload.js` (automatic light/dark sync), 4-tab layout
+  (`Models`, `Usage`, `Connect`, `More`), quiet live status header (removed
+  permanent green Ready banner), immediate auto-apply on model toggles,
+  offline recovery guidance, and progressive `<details>` disclosure in
+  `Connect`.
+- **Removed OMP dependency**: removed `sync-omp`, `/api/v1/import/omp`, and
+  OMP UI references; existing configs are migrated automatically from
+  `source: "omp"` to `"manual"` without losing providers, models, or keys.
+
+### Fixed
+- **Cross-model `HTTP 400 INVALID_THOUGHT_SIGNATURE`**: stopped emitting
+  MoonAGY-synthetic signatures on the Gemini wire (always emitting
+  `PlaceholderThoughtSignature` and keeping replay state server-side), gated
+  Responses prefix caching to official endpoints with non-empty
+  `encrypted_content`, and added a fail-open Cloud Code / AICode passthrough
+  sanitizer for legacy transcripts.
+- **Service installer diagnostics**: `systemctl --user` and `launchctl`
+  failures during `install` now surface actionable errors instead of being
+  silently ignored.
+
+## [1.2.0] — 2026-12-01
+
+### Added
+- **ChatGPT Subscription (OAuth)** — use your ChatGPT Plus/Pro plan in
+  Antigravity with no separate API billing: `moonagy chatgpt
+  login/status/models/use/logout` or "Sign in with ChatGPT" in MoonAGY Studio.
+  PKCE S256 + OIDC with strict ID-token verification (iss/aud/azp/nonce/exp,
+  JWKS host pinning, RSA ≥ 2048), multi-account `0600` vault, automatic
+  token refresh, best-effort revocation on logout.
+- **OpenAI Responses API** — third native dialect (`/v1/responses`) with
+  streaming, tool calling, reasoning summaries and encrypted reasoning
+  replay across turns (`--preset openai-responses`).
+- **Agent-friendly CLI** — `add-provider`, `detect-local`, `test-tools`,
+  `doctor` all support non-interactive `--json`; `moonagy agy` launches an
+  isolated CLI session routed through the gateway.
+- **Test Tools probe** — verify function-calling compatibility before
+  relying on a model for agent loops (CLI, dashboard, sidecar).
+- **Detect Local** — 1-click discovery of Ollama / LM Studio / vLLM /
+  llama.cpp runtimes.
+- **Executor + Orchestrator slots** — MoonAGY models are injected into both
+  `orchestrators` and `executors` with per-model `roles` filters.
+- MoonAGY Studio: ChatGPT account panel, live sign-in progress, Responses API
+  and OAuth options; dashboard parity.
+
+### Fixed
+- **Circuit breaker**: half-open probes are released on every terminal
+  outcome (non-retryable 4xx, client cancellation) plus a 10-minute probe
+  timeout — providers can no longer get stuck out of failover rotation.
+- **OpenAI-compatible streaming**: mid-stream `{"error":…}` events and
+  error bodies on HTTP 200 now surface as errors instead of a silent
+  truncated STOP; streams with zero valid chunks fail loudly.
+- **Settings sync**: cross-process file lock + mutex around App 2.0 / IDE /
+  CLI sync prevents lost updates; a failed backup aborts the write.
+- **ChatGPT OAuth hardening**: non-blocking sign-in with status polling
+  (fixes IDE proxy timeout), refresh-and-retry once on upstream 401 with
+  concurrent-refresh dedupe, `earliest_refresh_at` respected, fsync before
+  token-file rename, CSPRNG failures abort the flow.
+- DeepSeek `prompt_cache_hit_tokens` counted as cache reads.
+- Gemini action-path parsing for model IDs containing `models/`
+  (e.g. Fireworks `accounts/.../models/...`).
+- Provider base URLs with `/v2`…`/v4`, `/v1beta`, `/openai` suffixes build
+  correct endpoint URLs.
+
+### Security
+- **Installers fail closed**: SHA-256 verification aborts on missing or
+  mismatched checksums; explicit opt-out via `MOONAGY_SKIP_CHECKSUM=1`
+  with loud warnings. Pinned versions build from the pinned tag; exact
+  checksum filename matching on Windows.
+
+## [1.0.1] — 2026-11-30
+
+- Baseline public release: Anthropic Messages + OpenAI Chat Completions
+  translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
+  injection, loopback-only security model.
+
+[2.0.0]: https://github.com/tainguyenwork9/Liftgate/releases/tag/v2.0.0
+[1.3.0]: https://moonio.vn/moonagy/compare/v1.2.0...v1.3.0
+[1.2.0]: https://moonio.vn/moonagy/compare/v1.0.1...v1.2.0
+[1.0.1]: https://moonio.vn/moonagy/releases/tag/v1.0.1

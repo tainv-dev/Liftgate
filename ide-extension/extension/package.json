@@ -1,0 +1,48 @@
+{
+  "name": "moonagy-ide",
+  "displayName": "MoonAGY",
+  "description": "Control panel for MoonAGY local gateway on Windows: Start/Restart/Stop gateway, sync models into the IDE settings, and manage ChatGPT/API providers.",
+  "version": "1.0.0",
+  "publisher": "moonagy",
+  "author": "moonio.vn",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "moonagy-bar",
+          "title": "MoonAGY",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "moonagy-bar": [
+        {
+          "type": "webview",
+          "id": "moonagyView",
+          "name": "MoonAGY"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "moonagy.open",
+        "title": "MoonAGY: Open Panel"
+      },
+      {
+        "command": "moonagy.restartGateway",
+        "title": "MoonAGY: Restart Gateway"
+      }
+    ]
+  }
+}

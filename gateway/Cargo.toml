@@ -1,0 +1,52 @@
+[package]
+name = "moonagy"
+version = "2.0.0"
+edition = "2024"
+description = "Local loopback gateway that brings your own models into Google Antigravity"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "moonagy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+dirs = "6"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hex = "0.4"
+http = "1"
+include_dir = "0.7"
+parking_lot = "0.12"
+regex = "1"
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "http2"] }
+rsa = { version = "0.9", features = ["sha2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+rand_core06 = { package = "rand_core", version = "0.6", features = ["getrandom"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+
+# Optimize dependencies in debug/test builds (RSA keygen in tests).
+[profile.dev.package."*"]
+opt-level = 2

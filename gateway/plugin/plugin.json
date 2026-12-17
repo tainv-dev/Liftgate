@@ -1,0 +1,6 @@
+{
+  "name": "moonagy",
+  "version": "1.3.0",
+  "description": "Self-contained MoonAGY Studio sidecar inside Antigravity (Anthropic Messages, OpenAI Chat Completions & Responses API, local runtimes, ChatGPT Subscription OAuth, Orchestrator & Executor routing, guardrails, and live telemetry) plus read-only MCP tools.",
+  "mcpConfig": "./mcp_config.json"
+}

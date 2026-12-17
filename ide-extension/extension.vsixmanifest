@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Language="en-US" Id="moonagy-ide" Version="1.0.0" Publisher="moonagy"/>
+    <DisplayName>MoonAGY</DisplayName>
+    <Description xml:space="preserve">Control panel for MoonAGY local gateway inside Antigravity IDE</Description>
+    <Tags>moonagy,moonagy,ai,gateway</Tags>
+    <Categories>Other</Categories>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Code"/>
+  </Installation>
+  <Dependencies/>
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/>
+  </Assets>
+</PackageManifest>
