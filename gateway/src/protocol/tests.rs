@@ -287,7 +287,7 @@ fn signatures_emitted_are_valid_base64() {
     for p in &g.candidates[0].content.as_ref().unwrap().parts {
         if !p.thought_signature.is_empty() {
             assert!(B64.decode(&p.thought_signature).is_ok());
-            assert!(!is_moonagy_synthetic_thought_signature(&p.thought_signature));
+            assert!(!is_liftgate_synthetic_thought_signature(&p.thought_signature));
         }
     }
 }
@@ -379,7 +379,7 @@ fn codex_opts() -> ResponsesOptions {
                 ..Default::default()
             },
             prompt_cache: true,
-            prompt_cache_key: "moonagy-codex-1".into(),
+            prompt_cache_key: "liftgate-codex-1".into(),
             ..Default::default()
         },
         subscription: true,
@@ -408,7 +408,7 @@ fn responses_codex_backend() {
     let reasoning = out.reasoning.as_ref().unwrap();
     assert_eq!((reasoning.effort.as_str(), reasoning.summary.as_str()), ("medium", "auto"));
     assert_eq!(out.include, vec!["reasoning.encrypted_content"]);
-    assert_eq!(out.prompt_cache_key, "moonagy-codex-1");
+    assert_eq!(out.prompt_cache_key, "liftgate-codex-1");
     assert_eq!(out.input.len(), 2);
     assert_eq!(out.input[0], json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}));
     assert_eq!(out.input[1]["content"][0]["type"], "output_text");

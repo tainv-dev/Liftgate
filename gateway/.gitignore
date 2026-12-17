@@ -1,6 +1,6 @@
 # Compiled binaries & cross-build artifacts
-/moonagy
-/moonagy.exe
+/liftgate
+/liftgate.exe
 /dist/
 *.exe
 *.out

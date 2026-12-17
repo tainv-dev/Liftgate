@@ -1,5 +1,5 @@
 [package]
-name = "moonagy"
+name = "liftgate"
 version = "2.0.0"
 edition = "2024"
 description = "Local loopback gateway that brings your own models into Google Antigravity"
@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [[bin]]
-name = "moonagy"
+name = "liftgate"
 path = "src/main.rs"
 
 [dependencies]

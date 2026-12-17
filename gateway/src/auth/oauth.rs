@@ -353,7 +353,7 @@ impl SiwcManager {
         let listen = if is_codex { self.codex_callback_addr.clone() } else { "127.0.0.1:0".to_string() };
         let listener = tokio::net::TcpListener::bind(&listen).await.map_err(|e| {
             if is_codex {
-                anyhow!("cannot listen on {listen} for the Codex OAuth callback (another Codex CLI login may be running): {e} — stop it and retry, or import an existing login via `moonagy chatgpt import-codex`")
+                anyhow!("cannot listen on {listen} for the Codex OAuth callback (another Codex CLI login may be running): {e} — stop it and retry, or import an existing login via `liftgate chatgpt import-codex`")
             } else {
                 anyhow!("listen loopback callback: {e}")
             }
@@ -398,7 +398,7 @@ impl SiwcManager {
                     .append_pair("originator", CODEX_ORIGINATOR);
             } else {
                 let cid = if previous_client_id.is_empty() {
-                    q.append_pair("agent_name_hint", "moonagy");
+                    q.append_pair("agent_name_hint", "liftgate");
                     "dynamic_agent_client"
                 } else {
                     previous_client_id.as_str()
@@ -535,7 +535,7 @@ impl Callback {
     }
 }
 
-const CALLBACK_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>moonagy — ChatGPT Sign-In</title><body style="font-family:system-ui;padding:2rem;background:#0b1020;color:#e2e8f0"><h2>Authorization received</h2><p>You can close this tab and return to <strong>moonagy</strong> / Antigravity.</p><script>history.replaceState(null,"","/auth/complete")</script></body>"#;
+const CALLBACK_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>liftgate — ChatGPT Sign-In</title><body style="font-family:system-ui;padding:2rem;background:#0b1020;color:#e2e8f0"><h2>Authorization received</h2><p>You can close this tab and return to <strong>liftgate</strong> / Antigravity.</p><script>history.replaceState(null,"","/auth/complete")</script></body>"#;
 
 async fn callback_handler(State(cb): State<Arc<Callback>>, method: Method, headers: HeaderMap, RawQuery(raw): RawQuery) -> Response {
     let base = [(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")];

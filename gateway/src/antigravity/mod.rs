@@ -116,7 +116,7 @@ fn custom_model_names(doc: &Value) -> std::collections::HashSet<String> {
 
 fn backup_path(path: &Path) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
-    s.push(".moonagy.bak");
+    s.push(".liftgate.bak");
     PathBuf::from(s)
 }
 
@@ -200,7 +200,7 @@ static SYNC_MU: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 const SYNC_LOCK_NAME: &str = "settings-sync.lock";
 const SYNC_LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Exclusive advisory lock in moonagy's own config dir covering every
+/// Exclusive advisory lock in liftgate's own config dir covering every
 /// settings surface. The OS releases it when the process exits, so a stale
 /// lock file is never a problem.
 pub(crate) fn lock_sync_settings(config_dir: &Path) -> Result<std::fs::File> {
@@ -211,7 +211,7 @@ pub(crate) fn lock_sync_settings(config_dir: &Path) -> Result<std::fs::File> {
         match f.try_lock() {
             Ok(()) => return Ok(f),
             Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            Err(std::fs::TryLockError::WouldBlock) => bail!("acquire settings sync lock: timed out waiting for another moonagy process to finish syncing settings"),
+            Err(std::fs::TryLockError::WouldBlock) => bail!("acquire settings sync lock: timed out waiting for another liftgate process to finish syncing settings"),
             Err(std::fs::TryLockError::Error(e)) => return Err(anyhow!("acquire settings sync lock: {e}")),
         }
     }

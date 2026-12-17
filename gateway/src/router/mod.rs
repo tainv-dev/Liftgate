@@ -65,11 +65,11 @@ pub fn clean_requested_model(raw: &str, prefix: &str) -> String {
 pub fn detect_tier_key(req: &str) -> &'static str {
     let l = req.trim().to_lowercase();
     let gem = l.starts_with("gemini-");
-    if l == "flash_lite" || l == "flash-lite" || l == "moonagy-lite" || (gem && (l.contains("flash-lite") || l.contains("flash_lite"))) {
+    if l == "flash_lite" || l == "flash-lite" || l == "liftgate-lite" || l == "moonagy-lite" || (gem && (l.contains("flash-lite") || l.contains("flash_lite"))) {
         "flash_lite"
-    } else if l == "flash" || l == "moonagy-fast" || l == "fast" || (gem && l.contains("flash")) {
+    } else if l == "flash" || l == "liftgate-fast" || l == "moonagy-fast" || l == "fast" || (gem && l.contains("flash")) {
         "flash"
-    } else if l == "pro" || l == "moonagy-pro" || l == "deep" || l == "max" || (gem && ["-pro", "neon", "carbon", "argon"].iter().any(|k| l.contains(k))) {
+    } else if l == "pro" || l == "liftgate-pro" || l == "moonagy-pro" || l == "deep" || l == "max" || (gem && ["-pro", "neon", "carbon", "argon"].iter().any(|k| l.contains(k))) {
         "pro"
     } else {
         ""

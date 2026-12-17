@@ -1,4 +1,4 @@
-//! `moonagy install-plugin`: installs the MoonAGY Studio plugin into
+//! `liftgate install-plugin`: installs the Liftgate Studio plugin into
 //! Antigravity. Release binaries carry the plugin via `include_dir!`, read
 //! straight from `plugin/` at build time, so the embedded copy can never be
 //! stale (the old Go build embedded a separately synced `dist/` copy).
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 static PLUGIN: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/plugin");
 
 pub(crate) fn plugin_install_dir(home: &Path) -> PathBuf {
-    home.join(".gemini").join("config").join("plugins").join("moonagy")
+    home.join(".gemini").join("config").join("plugins").join("liftgate")
 }
 
 pub(crate) fn cmd_install_plugin(source: Option<PathBuf>) -> Result<()> {
@@ -34,13 +34,9 @@ pub(crate) fn cmd_install_plugin(source: Option<PathBuf>) -> Result<()> {
                 println!("✓ Antigravity plugin already in place at:\n  {}", abs_dst.display());
                 return Ok(());
             }
-            remove_dir_if_exists(&dst)?;
-            copy_dir(&src, &dst)?;
+            replace_dir(&dst, |stage| copy_dir(&src, stage))?;
         }
-        None => {
-            remove_dir_if_exists(&dst)?;
-            extract_embedded(&dst)?;
-        }
+        None => replace_dir(&dst, extract_embedded)?,
     }
     // Plugin <= 1.0.0 shipped a SessionStart hooks.json whose injectSteps
     // payload crashes the Antigravity IDE language server (2.5.x).
@@ -48,14 +44,57 @@ pub(crate) fn cmd_install_plugin(source: Option<PathBuf>) -> Result<()> {
     if stale.is_file() && std::fs::remove_file(&stale).is_ok() {
         println!("✓ Removed legacy SessionStart hook (crashes Antigravity IDE LS 2.5.x); status now lives in the Studio UI + MCP tools");
     }
+    // The plugin was called "moonagy" before the rename to Liftgate; two
+    // copies would show two Studio panels and two MCP servers.
+    let legacy = dst.with_file_name("moonagy");
+    if legacy.is_dir() {
+        match remove_dir_if_exists(&legacy) {
+            Ok(()) => println!("✓ Removed the old MoonAGY plugin: {}", legacy.display()),
+            Err(e) => eprintln!("! {e:#}"),
+        }
+    }
     patch_mcp_command(&dst, &home);
     println!("✓ Installed Antigravity plugin (Sidecar UI, MCP, Rules, Skill) to:\n  {}", dst.display());
     Ok(())
 }
 
+/// Builds the new plugin in a staging folder, then swaps it in with two
+/// renames. Antigravity keeps files of a running plugin open; a rename then
+/// fails as a whole, so the installed plugin is never left half-deleted.
+/// Staging lives outside the plugins folder so Antigravity never loads it.
+pub(crate) fn replace_dir(dst: &Path, fill: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    let parent = dst.parent().and_then(Path::parent).context("plugin directory has no parent")?;
+    let stage = parent.join(".liftgate-plugin.installing");
+    let previous = parent.join(format!(".liftgate-plugin.previous-{}", std::process::id()));
+    remove_dir_if_exists(&stage)?;
+    if let Err(e) = fill(&stage) {
+        let _ = remove_dir_if_exists(&stage);
+        return Err(e);
+    }
+    if dst.exists()
+        && let Err(e) = std::fs::rename(dst, &previous)
+    {
+        let _ = remove_dir_if_exists(&stage);
+        return Err(e).with_context(|| format!("replace {} (close Antigravity if it is running, then retry)", dst.display()));
+    }
+    if let Some(dir) = dst.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::rename(&stage, dst).with_context(|| format!("move the new plugin into {}", dst.display()))?;
+    // Best effort, including leftovers of earlier runs.
+    if let Ok(entries) = std::fs::read_dir(parent) {
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().starts_with(".liftgate-plugin.previous-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn remove_dir_if_exists(p: &Path) -> Result<()> {
     match std::fs::remove_dir_all(p) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("remove {}", p.display())),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("remove {} (close Antigravity if it is running, then retry)", p.display())),
         _ => Ok(()),
     }
 }
@@ -84,10 +123,10 @@ pub(crate) fn extract_embedded(dst: &Path) -> Result<()> {
 
 /// The installed binary Antigravity should launch for the MCP server.
 fn resolve_installed_binary(home: &Path) -> Option<PathBuf> {
-    let exe = if cfg!(windows) { "moonagy.exe" } else { "moonagy" };
+    let exe = if cfg!(windows) { "liftgate.exe" } else { "liftgate" };
     let mut candidates = vec![];
     if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-        candidates.push(PathBuf::from(local).join("moonagy").join("bin").join(exe));
+        candidates.push(PathBuf::from(local).join("liftgate").join("bin").join(exe));
     }
     candidates.push(home.join(".local").join("bin").join(exe));
     candidates.push(home.join(".cargo").join("bin").join(exe));
@@ -104,7 +143,7 @@ fn patch_mcp_command(dst: &Path, home: &Path) {
     let path = dst.join("mcp_config.json");
     let Ok(raw) = std::fs::read(&path) else { return };
     let Ok(mut doc) = serde_json::from_slice::<Value>(&raw) else { return };
-    let Some(srv) = doc.get_mut("mcpServers").and_then(|s| s.get_mut("moonagy-telemetry")).and_then(Value::as_object_mut) else { return };
+    let Some(srv) = doc.get_mut("mcpServers").and_then(|s| s.get_mut("liftgate-telemetry")).and_then(Value::as_object_mut) else { return };
     srv.insert("command".into(), Value::String(bin.to_string_lossy().into_owned()));
     if let Ok(mut out) = serde_json::to_vec_pretty(&doc) {
         out.push(b'\n');

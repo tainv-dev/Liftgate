@@ -1,37 +1,80 @@
+# Liftgate
 
-# moonagy
-A local gateway and Antigravity sidecar plugin by [moonio.vn](https://moonio.vn) that lets you run your own API keys, local LLMs (Ollama, LM Studio, vLLM, llama.cpp), and ChatGPT Subscription accounts (Free, Plus, or Pro) directly inside the official Google Antigravity App 2.0, IDE, and CLI.
+**English** · [Tiếng Việt](./README.vi.md)
 
-Your custom models show up next to native Gemini and Claude models in the model picker, in both Orchestrator and Executor settings, and inside `/swarm`. Nothing in the Antigravity binary is patched, and everything stays on `127.0.0.1:24180`.
+Liftgate is a local gateway and Antigravity plugin that lets you use your own models inside the official Google Antigravity App 2.0, IDE and CLI: API keys (OpenAI, Anthropic, OpenRouter, DeepSeek and more), local LLMs (Ollama, LM Studio, vLLM, llama.cpp) and your ChatGPT subscription (Free, Plus, Pro or Team).
 
-| MoonAGY Panel in Antigravity IDE | Model Picker with MoonAGY Models |
+Your models appear in Antigravity's model picker next to the native Gemini and Claude models, with their own thinking levels. They also work as Orchestrator or Executor and inside `/swarm`. Antigravity itself is never patched, and all traffic stays on `127.0.0.1:24180`.
+
+Liftgate 2.0 is a Rust rewrite of [MoonAGY](https://moonio.vn/moonagy). Upgrading from MoonAGY moves your settings automatically.
+
+<p align="center">
+  <img src="./docs/images/liftgate-model-picker.jpg" alt="Antigravity model picker listing GPT-6.3-Astra, GPT-6.2-Astra, GPT-6.2-Sol and a DeepSeek model from Liftgate next to Gemini and Claude, with the thinking-effort submenu Low, Medium, High, Extra, Max and Ultra open" width="460" />
+</p>
+
+| Liftgate Studio: turn models on and off | Liftgate Studio: usage, cache and quotas |
 | :---: | :---: |
-| <img src="./docs/images/moonagy-1panel.png" alt="MoonAGY panel in Antigravity IDE (account emails redacted)" width="360" /> | <img src="./docs/images/moonagy-model-picker.png" alt="Antigravity model picker showing MoonAGY custom models" width="320" /> |
+| <img src="./docs/images/liftgate-studio-models.jpg" alt="Liftgate Studio Models tab with DeepSeek, ChatGPT Subscription and XingChi providers, each model with an on/off switch, Test and Configure" width="420" /> | <img src="./docs/images/liftgate-studio-usage.jpg" alt="Liftgate Studio Usage tab showing 373 requests, a 95.8% cache hit rate, per-provider rows, the context window bar and a 24-hour traffic chart" width="420" /> |
 
-## Account safety and Antigravity Terms
+## What it does
 
-People ask about account risk before installing anything that talks to Antigravity, so here is where `moonagy` stands relative to Google Antigravity's official Additional Terms of Service ([antigravity.google/terms](https://antigravity.google/terms/)).
+- **Speaks every common API.** Antigravity's Gemini requests are translated to Anthropic Messages (with prompt caching and adaptive thinking), OpenAI Chat Completions or the OpenAI Responses API.
+- **Brings in your ChatGPT subscription.** Sign in with Codex OAuth or import `~/.codex/auth.json`. Several accounts can share the load (fill-first or round-robin, with cooldown on HTTP 429), and Studio shows each account's live 5-hour and weekly quota.
+- **Knows the models.** Known models get the right context window and thinking levels automatically. For example, `gpt-6.3-astra` gets 272K context and Low to Ultra in the picker. New models your account gains are added with **Fetch & add models**, and the models you switched off stay off.
+- **Liftgate Studio inside Antigravity.** A side panel with five tabs:
+  - **Models:** turn each model on or off.
+  - **Usage:** requests, cache hit rate, latency, tokens, cost estimate and quotas.
+  - **Connect:** add providers and ChatGPT accounts.
+  - **More:** activity, routing and integration.
+  - **Advanced:** optional settings.
+- **Finds local runtimes and tests them.** Liftgate scans for Ollama, LM Studio, vLLM and llama.cpp, and checks that tool calling really works (**Test tools**).
+- **Shares data with agents through MCP.** Read-only MCP tools (`liftgate_status`, `liftgate_stats`, `liftgate_routes`) give agents live gateway data.
 
-Section 6 of those terms covers Acceptable Use, Abuse, and Third-Party Wrappers. It bans external tools that extract or piggyback on Antigravity's Google OAuth tokens and quota from outside the official client. Google also notes that enforcement under Antigravity's terms is scoped to Antigravity / Gemini CLI / Code Assist access and does not touch your broader Google Account (Gmail, Drive, Photos, etc.).
+## Account safety and the Antigravity Terms
 
-`moonagy` runs in the opposite direction:
+Section 6 of [Antigravity's Additional Terms](https://antigravity.google/terms/) bans tools that pull Antigravity's Google OAuth tokens or quota out of the official client. Liftgate works the other way round:
 
-- You stay inside the official Antigravity App 2.0, IDE, or CLI. `Antigravity.app`, `app.asar`, and `language_server` are never modified, so official updates keep working normally.
-- `moonagy` never reads, stores, or exports your Google OAuth tokens. Native Gemini and Claude requests go straight through with your normal Antigravity session.
-- Instead of pulling Google quota out, `moonagy` brings your own external models in (your API keys, local GPUs, or your own ChatGPT accounts), which takes load off your Google quota.
-- All traffic between Antigravity and `moonagy` stays on loopback (`127.0.0.1:24180`). Credentials live in a `0600` local file, prompt contents are never logged to disk, and `moonagy uninstall` reverts every setting using the `.moonagy.bak` backups created on install.
-
-## What it supports
-
-- Translates Antigravity's Gemini wire format to Anthropic Messages (`/v1/messages` with sliding prompt-cache breakpoints and adaptive thinking), OpenAI Chat Completions (`/v1/chat/completions`), and OpenAI Responses API (`/v1/responses`).
-- Manages a multi-account ChatGPT Subscription pool via Codex OAuth (works on Free, Plus, and Pro) or `~/.codex/auth.json` import. Supports Fill-First and Round-Robin rotation with a sticky window to keep prompt caches warm, automatic cooldown on HTTP 429, and live per-account quota bars with reset countdowns.
-- Exposes MoonAGY models in both Orchestrator and Executor slots (mix with native Gemini or Claude freely) and inside `/swarm`. Provider replay data stays in a bounded server-side `ReplayCache` instead of Gemini's `thoughtSignature` field, avoiding cross-model `INVALID_THOUGHT_SIGNATURE` 400 errors.
-- Ships a 4-tab MoonAGY Studio sidecar (`Models`, `Usage`, `Connect`, `More`) styled from Antigravity's own host theme tokens (light and dark). Model switches in `Models` save and apply right away, and `Usage` shows per-provider requests, cache hit rate, latency, tokens, and live ChatGPT account quotas.
-- Auto-detects local Ollama, LM Studio, vLLM, and llama.cpp servers, tests real tool calling (`Test tools` or `moonagy test-tools --json`), and exposes read-only MCP telemetry (`moonagy_status`, `moonagy_stats`, `moonagy_routes`).
+- You keep using the official Antigravity App, IDE or CLI. `Antigravity.exe`, `app.asar` and `language_server` are never modified, so updates keep working.
+- Liftgate never reads, stores or sends your Google OAuth tokens. Native Gemini and Claude requests pass through untouched with your normal Antigravity session.
+- Liftgate brings your own models in, so it adds capacity instead of using up Google quota.
+- Traffic stays on loopback. Credentials live in a local file readable only by you, and prompts are never written to disk. `liftgate uninstall` restores every setting from the `.liftgate.bak` backups made on install.
 
 ## Install
 
-**Prebuilt binary (no toolchain needed):**
+### Windows, from source
+
+You need [Rust](https://rustup.rs). Node.js is only needed for the optional Antigravity IDE extension.
+
+```powershell
+git clone https://github.com/tainguyenwork9/Liftgate.git
+cd Liftgate
+powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
+```
+
+This does the following:
+
+- Builds `liftgate.exe` into `%LOCALAPPDATA%\liftgate\bin`.
+- Starts the gateway at sign-in (`Startup\liftgate.vbs`).
+- Syncs your models into Antigravity.
+- Installs the Liftgate Studio plugin and the IDE extension.
+- Adds the Start Menu shortcut **Antigravity (Liftgate)**.
+
+Start Antigravity App from that shortcut: it sets the routing variables for that Antigravity process only. Nothing is written to your global environment. Antigravity IDE needs no shortcut, because it reads its routing from its own settings.
+
+> Run the installer from a normal PowerShell or Windows Terminal window. Some packaged apps (for example terminals inside Microsoft Store apps) redirect writes to `AppData` into a private folder. If you install from one of those, Windows cannot find `liftgate.exe` at sign-in.
+
+### Linux and macOS, from source
+
+```bash
+git clone https://github.com/tainguyenwork9/Liftgate.git && cd Liftgate/gateway
+./install.sh              # or: make setup
+```
+
+On Linux the gateway runs as a systemd user service; on macOS it runs as a LaunchAgent.
+
+### Prebuilt binaries
+
+Prebuilt binaries are published once a release is tagged. Then you can install without a toolchain:
 
 ```powershell
 irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
@@ -41,128 +84,120 @@ irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.p
 curl -fsSL https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.sh | bash
 ```
 
-**From source, Windows (PowerShell, [Rust](https://rustup.rs) & Node.js):**
+### Upgrading from MoonAGY
 
-```powershell
-git clone https://github.com/tainguyenwork9/Liftgate.git
-cd Liftgate
-powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
-```
+Install Liftgate as above. The first run does the following:
 
-This builds `moonagy.exe` with `cargo` into `%LOCALAPPDATA%\moonagy\bin`, registers the Windows Startup launcher, syncs Antigravity, installs the MoonAGY IDE extension, and adds a Start Menu shortcut **Antigravity (MoonAGY)**.
-
-No global environment variables are set. The routing variables Antigravity needs are set only for the Antigravity process started by `%APPDATA%\moonagy\launch-antigravity.cmd` (the Start Menu shortcut). Antigravity IDE reads its routing from its own settings, so it needs no launcher. Older versions wrote `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL` and `GEMINI_API_KEY` to the User environment; the installer removes them when they still hold MoonAGY's values.
-
-**From source, Linux / macOS ([Rust](https://rustup.rs)):**
-
-```bash
-git clone https://github.com/tainguyenwork9/Liftgate.git && cd Liftgate/gateway
-./install.sh              # or: make setup
-```
-
-## Using Claude
-
-MoonAGY does not proxy Claude Pro/Max subscription tokens (or Claude Code logins) into Antigravity. Use Claude in one of these ways instead:
-
-- **Antigravity's native Claude models:** they keep working as before; MoonAGY passes them through untouched.
-- **Anthropic API key:** `moonagy add-provider --preset anthropic --api-key-env ANTHROPIC_API_KEY --sync` (or *Connect → Add API provider → Anthropic* in Studio). Requests use the Messages API with prompt caching and adaptive thinking.
-- **OpenRouter:** `--preset openrouter --model anthropic/claude-sonnet-4.5`.
-- **Amazon Bedrock or Google Vertex AI:** there is no built-in preset; run an OpenAI- or Anthropic-compatible proxy such as LiteLLM in front of them and add it with `--api openai-compatible` (or `anthropic-messages`) and its `--base-url`.
+- Moves your settings and ChatGPT accounts from the `moonagy` folder to `liftgate`.
+- Removes the old `moonagy` binary, background service, Antigravity plugin and shell hooks.
+- Rewrites the model entries Antigravity gets from the gateway, so the same models keep working under the new name.
 
 ## Connect a provider
 
-### Using MoonAGY Studio
+### In Liftgate Studio
 
-1. Open the **MoonAGY Studio** panel inside Antigravity.
-2. Go to **Connect** and pick one of:
-   - **Add API provider:** choose a preset (OpenAI, OpenAI Responses, Anthropic, OpenRouter, DeepSeek, Groq, Together, Fireworks, Google AI Studio, Qwen, Z.ai/GLM, Kimi, Ollama, LM Studio), enter your Base URL and API key, then click **Fetch models** and **Test** / **Test tools**.
-   - **Detect local:** scan localhost for running Ollama, LM Studio, vLLM, or llama.cpp servers.
-   - **ChatGPT Sign-in:** click **+ Add account** (or **Import `~/.codex`**) and then **Fetch & add models**. Add multiple accounts if you want automatic rotation.
-3. Click **Save & Apply**. Restart Antigravity only when the panel tells you on-disk settings changed.
-4. Use **Models** for daily on/off toggles and **Usage** to check per-provider stats and live ChatGPT account quotas.
+1. In Antigravity, open **Plugins → liftgate → Liftgate Studio → Open in Side Pane**.
+2. Go to **Connect** and use one of these:
+   - **Add API provider:** pick a preset, enter the base URL and API key, then use **Fetch** to choose models and **Test** or **Test tools** to check them.
+   - **Detect local:** finds Ollama, LM Studio, vLLM or llama.cpp running on this machine.
+   - **ChatGPT Sign-in:** **+ Add account** (or **Import ~/.codex**), then **Fetch & add models**. Add more accounts for automatic rotation.
+3. Click **Save & Apply**. If a new model does not show up in Antigravity's picker, click the refresh icon at the top of the picker.
+4. Day to day, use **Models** to switch models on or off and **Usage** to watch usage and quotas.
 
-### Using the CLI (`--json` supported)
+### From the command line (`--json` everywhere)
 
 ```bash
-# Detect local Ollama / LM Studio / vLLM and sync to Antigravity
-moonagy detect-local --add --sync --json
+# Find local runtimes and add them to Antigravity
+liftgate detect-local --add --sync
 
-# Add an API provider without putting secrets in shell history
-moonagy add-provider --preset openrouter --api-key-env OPENROUTER_API_KEY \
-  --model anthropic/claude-sonnet-4.5 --sync --json
+# Add an API provider without putting the key in shell history
+liftgate add-provider --preset openrouter --api-key-env OPENROUTER_API_KEY \
+  --model anthropic/claude-sonnet-4.5 --sync
 
-# Check tool-calling compatibility
-moonagy test-tools --provider openrouter --model anthropic/claude-sonnet-4.5 --json
+# Check that tool calling works
+liftgate test-tools --provider openrouter --model anthropic/claude-sonnet-4.5
 
-# Sign in with a ChatGPT account (Codex OAuth)
-moonagy chatgpt login
-moonagy chatgpt models --add --sync
+# Sign in with ChatGPT and add (or refresh) its models
+liftgate chatgpt login
+liftgate chatgpt models --add --sync
 
-# Verify gateway health, sync status, and live provider probes
-moonagy doctor --json
+# Check everything: config, accounts, Antigravity sync and live probes
+liftgate doctor
 ```
 
-Supported `--preset` values: `anthropic`, `openai`, `openai-responses`, `openrouter`, `deepseek`, `deepseek-v4`, `groq`, `together`, `fireworks`, `gemini`, `qwen`, `zai`, `kimi`, `ollama`, `lmstudio`, `chatgpt`.
+Presets are `anthropic`, `openai`, `openai-responses`, `openrouter`, `deepseek`, `deepseek-v4`, `groq`, `together`, `fireworks`, `gemini`, `qwen`, `zai`, `kimi`, `ollama`, `lmstudio` and `chatgpt`.
 
-Known subscription models get their limits automatically: `gpt-6.3-astra` is added with a 272K context, `low` as the default effort, and the picker shows its Low → Ultra levels (`persistent`, an open-ended mode, is not offered in the picker).
+The gateway picks up changes to its config file within a second, so commands like the ones above apply without a restart.
 
-## CLI commands
+## Using Claude
 
-| Command | Purpose |
+Liftgate does not route Claude Pro or Max subscriptions (or Claude Code logins) into Antigravity. Use Claude in one of these ways:
+
+- **Antigravity's own Claude models:** keep working as before. Liftgate passes them through untouched.
+- **Anthropic API key:** `liftgate add-provider --preset anthropic --api-key-env ANTHROPIC_API_KEY --sync`, or **Connect → Add API provider → Anthropic** in Studio.
+- **OpenRouter:** `--preset openrouter --model anthropic/claude-sonnet-4.5`.
+- **Amazon Bedrock or Google Vertex AI:** put an OpenAI- or Anthropic-compatible proxy such as LiteLLM in front, then add it with `--api openai-compatible` (or `anthropic-messages`) and its `--base-url`.
+
+## Commands
+
+| Command | What it does |
 |---|---|
-| `moonagy serve` | Run the local loopback gateway (`127.0.0.1:24180`) |
-| `moonagy add-provider [flags]` | Add or update a provider and models non-interactively |
-| `moonagy detect-local [--add] [--sync]` | Scan localhost for Ollama, LM Studio, vLLM, and llama.cpp |
-| `moonagy test-tools --provider <id>` | Verify function calling against Antigravity's tool format |
-| `moonagy chatgpt <login\|import-codex\|status\|models\|usage\|pool\|use\|logout>` | Manage ChatGPT OAuth accounts, quotas, pool rotation, and models |
-| `moonagy agy [--model ...]` | Run an isolated `agy` CLI session routed through `moonagy` |
-| `moonagy sync-antigravity [--remove] [--unlock-orchestrator]` | Apply or remove integration across App 2.0, IDE, and CLI; optionally unlock Orchestrator mode |
-| `moonagy status` / `doctor [--json]` | Inspect live status, sync state, and upstream probe results |
-| `moonagy install` / `uninstall [--purge]` | Install or remove the background service and integrations |
-| `moonagy install-plugin` | Install or update the MoonAGY Studio Antigravity plugin |
-| `moonagy mcp` | Start the read-only stdio MCP server (`moonagy_status`, `moonagy_stats`, `moonagy_routes`) |
+| `liftgate serve` | Run the gateway on `127.0.0.1:24180` |
+| `liftgate add-provider` | Add or update a provider and its models |
+| `liftgate detect-local [--add] [--sync]` | Find Ollama, LM Studio, vLLM and llama.cpp on this machine |
+| `liftgate test-tools --provider <id>` | Check that a model handles Antigravity's tool calls |
+| `liftgate chatgpt <login\|import-codex\|status\|models\|usage\|pool\|enable\|disable\|reset-cooldown\|use\|logout>` | Manage ChatGPT accounts, quotas, rotation and models |
+| `liftgate agy [--model …]` | Start an `agy` CLI session that goes through Liftgate |
+| `liftgate sync-antigravity [--remove] [--unlock-orchestrator]` | Add or remove Liftgate in Antigravity App, IDE and CLI |
+| `liftgate status` / `liftgate doctor` | Show live status, or run the full health check |
+| `liftgate install` / `liftgate uninstall [--purge]` | Install or remove the background service and integration |
+| `liftgate install-plugin` | Install or update the Liftgate Studio plugin |
+| `liftgate mcp` | Run the read-only MCP server |
 
-## Optional MoonAGY Orchestrator support
+## Optional: Orchestrator on free tiers
 
-Some Antigravity account tiers do not include a native Orchestrator model entry. This optional setting adds a MoonAGY-backed Orchestrator entry so configured MoonAGY models can be used for Orchestrator and Swarm workflows. **It is off by default**; when enabled, eligible MoonAGY models are placed first in the Orchestrator/Executor role lists. Native models already available in the account remain available for explicit selection.
+Some Antigravity tiers have no Orchestrator model. Liftgate can add one backed by your own model. **It is off by default.**
 
-Enable it (pick one):
+Turn it on in one of these places:
 
-- **MoonAGY Studio** → *Advanced* tab → toggle **Unlock Orchestrator mode (free tiers)** → *Save & Apply*, then restart Antigravity.
-- **CLI**: `moonagy sync-antigravity --unlock-orchestrator` (use `--unlock-orchestrator=false` to disable; also available on `moonagy install`).
-- **Config**: set `antigravity.unlockOrchestrator: true` in `~/.config/moonagy/config.json`.
+- **Studio:** **Advanced → Unlock Orchestrator mode**, then **Save & Apply** and restart Antigravity.
+- **CLI:** `liftgate sync-antigravity --unlock-orchestrator`. Use `--unlock-orchestrator=false` to turn it off.
 
-When enabled:
+Once it is on:
 
-- An enabled `gemini-pro-orchestrator` entry backed by your first orchestrator-role MoonAGY model is added to the catalog, so the **Orchestrator** row appears in the model picker and *Orchestrator Settings* becomes visible.
-- MoonAGY models lead the `orchestrator-model-roles` lists, so **Orchestrator Model** and **Executor Model** silently default to your MoonAGY models — no manual pinning needed. You can still pin native or other MoonAGY models per slot in *Orchestrator Settings*.
-- Requests for the placeholder name route to your orchestrator-role MoonAGY model.
+- An **Orchestrator** entry appears in the model picker. It is backed by your first model that has the orchestrator role.
+- Your Liftgate models come first in the Orchestrator and Executor lists.
+- You can still pick native models in *Orchestrator Settings*.
 
-When an eligible MoonAGY model is selected, inference is routed to its configured provider. `moonagy` does not read Google OAuth tokens, and MoonAGY inference does not consume Google model quota.
+## Troubleshooting
 
-## Architecture
+- **"Windows Script Host … liftgate.vbs … The system cannot find the file specified" at sign-in.** Windows cannot see `liftgate.exe`. This usually means it was installed from a packaged app's terminal. Run the installer again from a normal PowerShell window.
+- **A model is missing from the picker.** Check that it is switched on in Studio's **Models** tab, then click the refresh icon at the top of Antigravity's model picker.
+- **Anything else.** Run `liftgate doctor`. It checks the config, ChatGPT accounts and Antigravity sync, and sends a short test request to each provider. The output never shows API keys or tokens, so it is safe to paste into an issue.
+
+## How it works
 
 ```mermaid
 flowchart LR
-    A["Antigravity App 2.0 / IDE / CLI"] -->|"Gemini wire"| B["moonagy (127.0.0.1:24180)"]
-    A -->|"CloudCode / AICode"| C["Catalog + Orchestrator & Executor Roles"]
-    B --> D["Guardrails + Smart Router"]
-    D --> E["Protocol Translator + ReplayCache\n(Anthropic / OpenAI Chat / Responses)"]
-    E -->|"HTTPS + SSRF guard"| F["Your API Keys / Local LLMs / ChatGPT Pool"]
-    C -.->|"Direct OAuth passthrough"| G["Native Google / Claude / GPT"]
-    B --> H["MoonAGY Studio (Models · Usage · Connect · More) + MCP"]
+    A["Antigravity App / IDE / CLI"] -->|"Gemini requests"| B["Liftgate (127.0.0.1:24180)"]
+    A -->|"Model catalog"| C["Catalog with Liftgate models + roles"]
+    B --> D["Guardrails + router"]
+    D --> E["Translator + replay cache\n(Anthropic / OpenAI Chat / Responses)"]
+    E -->|"HTTPS, SSRF-checked"| F["Your API keys / local LLMs / ChatGPT accounts"]
+    C -.->|"Untouched"| G["Native Gemini / Claude / GPT"]
+    B --> H["Liftgate Studio + MCP"]
 ```
 
 ## Contributing
 
-Bug reports, provider presets, protocol fixes, and UI improvements are welcome:
+1. Fork the repository and branch from `main`.
+2. In `gateway/`, run `make lint test` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`).
+3. Keep pull requests focused, and add tests for protocol, auth or sync changes.
 
-1. Fork the repository and create a branch from `main`.
-2. Run `make lint test` in `gateway/` (`cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`) before opening a pull request.
-3. Keep pull requests focused and include tests for protocol, auth, or sync changes.
+When you report a problem with a provider or an Antigravity version, include the output of `liftgate doctor --json`.
 
-If you hit an issue with a specific provider or Antigravity version, open an issue with the output of `moonagy doctor --json` (it masks all API keys and tokens).
+## Credits and license
 
-## Author
+Liftgate is maintained by [tainguyenwork9](https://github.com/tainguyenwork9). It started as a Rust rewrite of MoonAGY by [moonio.vn](https://moonio.vn). The opt-in Orchestrator/Executor support was first contributed to MoonAGY by [MinhBienK2](https://github.com/MinhBienK2).
 
-- **Author & maintainer:** [moonio.vn](https://moonio.vn) (`https://moonio.vn/moonagy`)
+Released under the [MIT License](./LICENSE).

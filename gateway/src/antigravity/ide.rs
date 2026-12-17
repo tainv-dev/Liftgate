@@ -18,7 +18,13 @@ use std::path::{Path, PathBuf};
 const CLOUD_CODE_URL_KEY: &str = "jetski.cloudCodeUrl";
 const LS_ENV_KEY: &str = "codeiumDev.languageServerEnv";
 const DISABLE_ONE_LS_KEY: &str = "codeiumDev.disableOneLS";
-const LOCAL_API_KEY: &str = "moonagy-local";
+const LOCAL_API_KEY: &str = "liftgate-local";
+/// Placeholder written by builds from before the rename to Liftgate.
+const LEGACY_LOCAL_API_KEY: &str = "moonagy-local";
+
+fn is_local_key(key: &str) -> bool {
+    key == LOCAL_API_KEY || key == LEGACY_LOCAL_API_KEY
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -87,7 +93,7 @@ pub(crate) fn status(cfg: &Config, env: &HostEnv) -> IdeSyncStatus {
     st.settings_exists = true;
     match parse(&raw) {
         Ok(doc) => st.in_sync = doc_in_sync(&doc, &base),
-        Err(_) => st.note = "settings.json is not valid JSON/JSONC; moonagy will not modify it automatically".into(),
+        Err(_) => st.note = "settings.json is not valid JSON/JSONC; liftgate will not modify it automatically".into(),
     }
     st
 }
@@ -123,7 +129,7 @@ pub(crate) fn apply(cfg: &Config, env: &HostEnv) -> Result<bool> {
     // Never clobber a real Gemini key or a non-local base URL.
     let cur = |m: &Map<String, Value>, k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let key = cur(&ls_env, "GEMINI_API_KEY");
-    if key.is_empty() || key == LOCAL_API_KEY {
+    if key.is_empty() || is_local_key(&key) {
         ls_env.insert("GEMINI_API_KEY".into(), LOCAL_API_KEY.into());
     }
     let url = cur(&ls_env, "GOOGLE_GEMINI_BASE_URL");
@@ -135,7 +141,7 @@ pub(crate) fn apply(cfg: &Config, env: &HostEnv) -> Result<bool> {
     Ok(true)
 }
 
-/// Removes only what moonagy owns; foreign URLs and real keys stay.
+/// Removes only what liftgate owns; foreign URLs and real keys stay.
 pub(crate) fn remove(cfg: &Config, env: &HostEnv) -> Result<()> {
     let Some(path) = resolve_path(cfg, env) else { return Ok(()) };
     // Never touch a file we cannot safely round-trip.
@@ -147,7 +153,7 @@ pub(crate) fn remove(cfg: &Config, env: &HostEnv) -> Result<()> {
         }
     }
     if let Some(mut e) = doc.get(LS_ENV_KEY).and_then(|v| v.as_object()).cloned() {
-        if e.get("GEMINI_API_KEY").and_then(|v| v.as_str()) == Some(LOCAL_API_KEY) {
+        if e.get("GEMINI_API_KEY").and_then(|v| v.as_str()).is_some_and(is_local_key) {
             e.remove("GEMINI_API_KEY");
         }
         if e.get("GOOGLE_GEMINI_BASE_URL").and_then(|v| v.as_str()).is_some_and(is_local_url) {

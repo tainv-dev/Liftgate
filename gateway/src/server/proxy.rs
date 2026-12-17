@@ -125,7 +125,7 @@ pub(crate) fn is_official_openai_base(base: &str) -> bool {
 }
 
 pub(crate) fn derive_prompt_cache_key(provider_id: &str, model_id: &str) -> String {
-    format!("moonagy-{}", hex::encode(&Sha256::digest(format!("{provider_id}:{model_id}").as_bytes())[..8]))
+    format!("liftgate-{}", hex::encode(&Sha256::digest(format!("{provider_id}:{model_id}").as_bytes())[..8]))
 }
 
 /// Strips echoed upstream bodies so prompt/tool content never reaches metrics.json.
@@ -170,11 +170,11 @@ fn route_headers(t: &ResolvedTarget, account_id: &str) -> HeaderMap {
             h.insert(k, v);
         }
     };
-    put("x-moonagy-provider", &t.provider.id);
-    put("x-moonagy-model", &t.model.id);
-    put("x-moonagy-route", &t.reason);
+    put("x-liftgate-provider", &t.provider.id);
+    put("x-liftgate-model", &t.model.id);
+    put("x-liftgate-route", &t.reason);
     if !account_id.is_empty() {
-        put("x-moonagy-account", account_id);
+        put("x-liftgate-account", account_id);
     }
     h
 }
@@ -328,7 +328,7 @@ fn list_models(s: &Shared) -> Response {
             models.push(protocol::GeminiModelInfo {
                 name: format!("models/{alias}"),
                 display_name: format!("{} [{}]", m.name, p.name),
-                description: format!("MoonAGY via {} ({}) — inputs: {}", p.id, p.api, m.inputs.join(",")),
+                description: format!("Liftgate via {} ({}) — inputs: {}", p.id, p.api, m.inputs.join(",")),
                 input_token_limit: m.context_window,
                 output_token_limit: m.max_tokens,
                 supported_generation_methods: vec!["generateContent".into(), "streamGenerateContent".into(), "countTokens".into()],
@@ -776,5 +776,5 @@ fn stream_response(ctx: StreamCtx, resp: reqwest::Response, mut translator: Box<
 }
 
 pub(crate) fn tracing_log(msg: &str) {
-    eprintln!("[moonagy] {msg}");
+    eprintln!("[liftgate] {msg}");
 }

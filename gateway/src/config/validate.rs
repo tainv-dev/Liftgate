@@ -115,7 +115,7 @@ pub fn validate_listen_host(host: &str) -> Result<()> {
     if parse_ip(h).is_some_and(|ip| ip.is_loopback()) {
         return Ok(());
     }
-    bail!("server.host {host:?} rejected: moonagy only binds to loopback (127.0.0.1 / ::1 / localhost)")
+    bail!("server.host {host:?} rejected: liftgate only binds to loopback (127.0.0.1 / ::1 / localhost)")
 }
 
 pub fn is_private_ip(ip: &IpAddr) -> bool {

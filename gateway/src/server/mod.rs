@@ -1,5 +1,5 @@
 //! Loopback HTTP server: Gemini wire proxy, CloudCode/AICode passthrough with
-//! catalog injection, and the protected admin API used by MoonAGY Studio.
+//! catalog injection, and the protected admin API used by Liftgate Studio.
 
 mod api;
 
@@ -141,7 +141,7 @@ async fn dispatch(State(s): State<Shared>, req: Request) -> Response {
         return cloudcode::handle_ai_code(s, req).await;
     }
     if path == "/" {
-        return json_resp(StatusCode::OK, json!({"ok": true, "service": "moonagy", "ui": "Use the MoonAGY Studio plugin inside Antigravity (or CLI moonagy)", "health": "/healthz"}));
+        return json_resp(StatusCode::OK, json!({"ok": true, "service": "liftgate", "ui": "Use the Liftgate Studio plugin inside Antigravity (or CLI liftgate)", "health": "/healthz"}));
     }
     (StatusCode::NOT_FOUND, "404 page not found\n").into_response()
 }

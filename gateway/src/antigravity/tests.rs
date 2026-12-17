@@ -26,7 +26,7 @@ fn cfg() -> Config {
         ],
         ..Default::default()
     });
-    c.antigravity.model_prefix = "MoonAGY/".into();
+    c.antigravity.model_prefix = "Liftgate/".into();
     c
 }
 
@@ -47,7 +47,7 @@ fn apply_and_remove_preserve_user_settings() {
     let st = apply_sync_with(&c, &env).unwrap();
     assert!(st.settings_changed);
     assert!(st.in_sync, "{st:?}");
-    assert_eq!(st.synced_keys, vec!["MoonAGY/GPT-6.3-Astra".to_string()]);
+    assert_eq!(st.synced_keys, vec!["Liftgate/GPT-6.3-Astra".to_string()]);
     assert!(st.backup_exists && st.desktop_hook.installed && st.ide.installed);
     let doc: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     assert_eq!(doc["oauth"]["token"], "keep-me");
@@ -60,7 +60,7 @@ fn apply_and_remove_preserve_user_settings() {
     assert_eq!(ide["jetski.cloudCodeUrl"], "http://127.0.0.1:24180");
     assert_eq!(ide["codeiumDev.disableOneLS"], true);
     assert_eq!(ide["codeiumDev.languageServerEnv"]["GEMINI_API_KEY"], "real-key", "never clobber a real key");
-    assert!(!st.ide.in_sync, "real key means the IDE is not routed through moonagy");
+    assert!(!st.ide.in_sync, "real key means the IDE is not routed through liftgate");
 
     let bashrc = std::fs::read_to_string(env.home.join(".bashrc")).unwrap();
     assert!(bashrc.starts_with("alias ll") && bashrc.contains(envhook::MARKER_BEGIN));
@@ -164,21 +164,27 @@ async fn mcp_protocol() {
     assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 3);
     let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":2,"method":"nope"})).await.unwrap();
     assert_eq!(r["error"]["code"], -32601);
-    let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"moonagy_status"}})).await.unwrap();
+    let r = mcp::handle_request(&client, base, &serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"liftgate_status"}})).await.unwrap();
     assert_eq!(r["result"]["isError"], true);
 }
 
 #[test]
 fn service_templates_and_errors() {
-    assert!(service::systemd_unit("/opt/my app/moonagy").contains("ExecStart=\"/opt/my app/moonagy\" serve"));
+    assert!(service::systemd_unit("/opt/my app/liftgate").contains("ExecStart=\"/opt/my app/liftgate\" serve"));
     assert!(service::launch_agent_plist("/a&b", "/l").contains("<string>/a&amp;b</string>"));
-    assert!(service::windows_startup_vbs(r#"C:\x "y"\moonagy.exe"#).contains(r#"""C:\x ""y""\moonagy.exe"" serve"#));
+    assert!(service::windows_startup_vbs(r#"C:\x "y"\liftgate.exe"#).contains(r#"""C:\x ""y""\liftgate.exe"" serve"#));
     let dir = tempfile::tempdir().unwrap();
     let fail = |_: &str, args: &[&str]| if args.contains(&"enable") { Err(("exit status: 1".to_string(), b"Failed to connect to bus".to_vec())) } else { Ok(vec![]) };
-    let err = service::install_systemd_user("/bin/moonagy", dir.path(), &fail).unwrap_err().to_string();
-    assert!(err.contains("systemctl --user enable moonagy.service") && err.contains("Failed to connect to bus"));
+    let err = service::install_systemd_user("/bin/liftgate", dir.path(), &fail).unwrap_err().to_string();
+    assert!(err.contains("systemctl --user enable liftgate.service") && err.contains("Failed to connect to bus"));
     let ok = |_: &str, _: &[&str]| Ok(vec![]);
-    assert!(service::install_systemd_user("/bin/moonagy", dir.path(), &ok).unwrap().contains("moonagy.service"));
+    assert!(service::install_systemd_user("/bin/liftgate", dir.path(), &ok).unwrap().contains("liftgate.service"));
     let launch_fail = |_: &str, args: &[&str]| if args[0] == "bootstrap" || args[0] == "load" { Err(("exit 5".to_string(), vec![])) } else { Ok(vec![]) };
-    assert!(service::install_launch_agent("/bin/moonagy", dir.path(), &launch_fail).unwrap_err().to_string().contains("load fallback"));
+    assert!(service::install_launch_agent("/bin/liftgate", dir.path(), &launch_fail).unwrap_err().to_string().contains("load fallback"));
+}
+
+#[test]
+fn strips_legacy_moonagy_hook_block() {
+    let text = "export A=1\n\n# >>> moonagy (Antigravity Desktop App integration) >>>\n[ -f \"/h/.config/moonagy/env.sh\" ] && . \"/h/.config/moonagy/env.sh\"\n# <<< moonagy <<<\n\nexport B=2\n";
+    assert_eq!(super::envhook::strip_marker_block(text), "export A=1\n\nexport B=2\n");
 }

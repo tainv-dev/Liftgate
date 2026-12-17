@@ -1,6 +1,6 @@
 import { SidecarApp, Response } from 'sidecar_sdk';
 
-const GATEWAY = (process.env.MOONAGY_URL || 'http://127.0.0.1:24180').replace(/\/+$/, '');
+const GATEWAY = (process.env.LIFTGATE_URL || 'http://127.0.0.1:24180').replace(/\/+$/, '');
 
 async function proxyGateway(path, opts = {}, timeoutMs = 20000) {
   try {
@@ -33,7 +33,7 @@ const HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>MoonAGY Studio</title>
+<title>Liftgate Studio</title>
 <script src="/preload.js"></script>
 <style>
   /*
@@ -1044,8 +1044,12 @@ const HTML = `<!DOCTYPE html>
     background: var(--by-card);
     border: 1px solid var(--by-border);
     color: var(--by-fg-2);
+    font: inherit;
     font-weight: 500;
+    cursor: pointer;
   }
+  .pipe-node:hover { color: var(--by-fg); border-color: color-mix(in srgb, var(--by-fg) 22%, transparent); }
+  .jump-flash { outline: 2px solid var(--by-primary, #4c8dff); outline-offset: 4px; border-radius: var(--r-sm); transition: outline-color 0.6s; }
 
   .empty-state {
     padding: 20px 16px;
@@ -1078,6 +1082,28 @@ const HTML = `<!DOCTYPE html>
   }
   .toast.ok { border-left-color: var(--by-success); }
   .toast.err { border-left-color: var(--by-error); }
+
+  /* In-page confirm: Antigravity's sandboxed side pane silently blocks window.confirm() */
+  .confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .confirm-box {
+    width: min(380px, 100%);
+    background: var(--by-card);
+    border: 1px solid var(--by-card-border);
+    border-radius: var(--r-md);
+    padding: 14px 16px 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  }
+  .confirm-box p { margin: 0 0 12px; color: var(--by-fg); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   /* Provider Usage Accordion & Per-Account Quota Bars */
   .usage-section-head {
@@ -1318,9 +1344,9 @@ const HTML = `<!DOCTYPE html>
 <div class="studio">
   <header class="header">
     <div class="header-row">
-      <h1 class="studio-title">MoonAGY Studio</h1>
+      <h1 class="studio-title">Liftgate Studio</h1>
       <div class="header-actions">
-        <span class="live" id="status-pill" role="status" title="Connecting to MoonAGY gateway…">
+        <span class="live" id="status-pill" role="status" title="Connecting to Liftgate gateway…">
           <span class="live-dot" aria-hidden="true"></span>
           <span id="status-label">Connecting</span>
         </span>
@@ -1333,7 +1359,7 @@ const HTML = `<!DOCTYPE html>
         </button>
       </div>
     </div>
-    <nav class="tabs" id="tabs" role="tablist" aria-label="MoonAGY Studio sections">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Liftgate Studio sections">
       <button type="button" role="tab" id="tabbtn-models" class="tab active" data-tab="models" aria-controls="panel-models" aria-selected="true">Models <span class="tab-count" id="cnt-models"></span></button>
       <button type="button" role="tab" id="tabbtn-usage" class="tab" data-tab="usage" aria-controls="panel-usage" aria-selected="false" tabindex="-1">Usage</button>
       <button type="button" role="tab" id="tabbtn-connect" class="tab" data-tab="connect" aria-controls="panel-connect" aria-selected="false" tabindex="-1">Connect <span class="tab-count" id="cnt-prov"></span></button>
@@ -1347,7 +1373,7 @@ const HTML = `<!DOCTYPE html>
       <div id="alert-offline" class="notice notice-err hidden" role="alert">
         <div class="notice-body">
           <div class="notice-title">Gateway offline</div>
-          <div class="notice-text" id="alert-offline-msg">Cannot reach the local MoonAGY gateway. Start it with <code>moonagy serve</code> or install the background service with <code>./install.sh</code>.</div>
+          <div class="notice-text" id="alert-offline-msg">Cannot reach the local Liftgate gateway. Start it with <code>liftgate serve</code> or install the background service with <code>./install.sh</code>.</div>
         </div>
         <div class="notice-actions">
           <button type="button" class="btn btn-sm" id="btn-retry-offline">Retry</button>
@@ -1356,7 +1382,7 @@ const HTML = `<!DOCTYPE html>
 
       <div id="alert-welcome" class="notice hidden">
         <div class="notice-body">
-          <div class="notice-title">Welcome to MoonAGY Studio</div>
+          <div class="notice-title">Welcome to Liftgate Studio</div>
           <div class="notice-text">Add an API provider (URL &amp; key) or sign in with ChatGPT to use custom models in Antigravity.</div>
         </div>
         <div class="notice-actions">
@@ -1576,11 +1602,11 @@ const HTML = `<!DOCTYPE html>
       <!-- SUBVIEW 3: ROUTING -->
       <div class="subview" id="sub-routing" role="tabpanel" aria-labelledby="subbtn-routing">
         <div class="pipe-strip">
-          <span class="pipe-node">Background guard</span><span>›</span>
-          <span class="pipe-node">Direct lookup</span><span>›</span>
-          <span class="pipe-node">Tier map</span><span>›</span>
-          <span class="pipe-node">Multimodal reroute</span><span>›</span>
-          <span class="pipe-node">Fallback</span>
+          <button type="button" class="pipe-node" data-jump="rt-bg-guard" title="Jump to the background request guard">Background guard</button><span aria-hidden="true">›</span>
+          <button type="button" class="pipe-node" data-jump="rt-default" title="Jump to the default model (requests for a model you selected go straight to it)">Direct lookup</button><span aria-hidden="true">›</span>
+          <button type="button" class="pipe-node" data-jump="rt-flash" title="Jump to the Flash / Pro tier map">Tier map</button><span aria-hidden="true">›</span>
+          <button type="button" class="pipe-node" data-jump="rt-mm-route" title="Jump to multimodal auto-route">Multimodal reroute</button><span aria-hidden="true">›</span>
+          <button type="button" class="pipe-node" data-jump="rt-fallback-order" title="Jump to the fallback order">Fallback</button>
         </div>
 
         <div class="card">
@@ -1617,7 +1643,7 @@ const HTML = `<!DOCTYPE html>
             <label class="switch"><input type="checkbox" id="rt-fallback-enabled" aria-label="Automatic fallback on 429 or 5xx" /><span class="switch-track" aria-hidden="true"></span></label>
           </div>
           <div class="toggle-row">
-            <div><div class="toggle-label">Anthropic prompt cache control</div><div class="mut">Sliding ephemeral breakpoints for MoonAGY models only. Native Google/Claude/GPT caching is never touched.</div></div>
+            <div><div class="toggle-label">Anthropic prompt cache control</div><div class="mut">Sliding ephemeral breakpoints for Liftgate models only. Native Google/Claude/GPT caching is never touched.</div></div>
             <label class="switch"><input type="checkbox" id="rt-prompt-cache" aria-label="Anthropic prompt cache control" /><span class="switch-track" aria-hidden="true"></span></label>
           </div>
         </div>
@@ -1669,7 +1695,7 @@ const HTML = `<!DOCTYPE html>
       <div class="card">
         <div class="ch"><span class="ch-title">Orchestrator mode</span></div>
         <div class="toggle-row">
-          <div><div class="toggle-label">Unlock Orchestrator mode (free tiers)</div><div class="mut">Injects the tier-gated Orchestrator selector so accounts whose catalog lacks it can run Orchestrator/Executor on MoonAGY models, defaulting both slots to your MoonAGY models. Restart Antigravity after applying.</div></div>
+          <div><div class="toggle-label">Unlock Orchestrator mode (free tiers)</div><div class="mut">Injects the tier-gated Orchestrator selector so accounts whose catalog lacks it can run Orchestrator/Executor on Liftgate models, defaulting both slots to your Liftgate models. Restart Antigravity after applying.</div></div>
           <label class="switch"><input type="checkbox" id="agy-unlock-orch" aria-label="Unlock Orchestrator mode" /><span class="switch-track" aria-hidden="true"></span></label>
         </div>
       </div>
@@ -1680,7 +1706,7 @@ const HTML = `<!DOCTYPE html>
 <div class="toasts" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
 
 <script>
-const THEME_KEY = 'moonagy-sidecar-theme';
+const THEME_KEY = 'liftgate-sidecar-theme';
 
 const state = {
   tab: 'models',
@@ -1804,6 +1830,58 @@ function toast(msg, kind = 'ok') {
   el.textContent = msg;
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), 4200);
+}
+
+// window.confirm() returns false without showing anything inside
+// Antigravity's sandboxed side pane, so ask with an in-page dialog instead.
+function confirmDialog(message, okLabel = 'Remove') {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const wrap = document.createElement('div');
+    wrap.className = 'confirm-backdrop';
+    wrap.innerHTML = '<div class="confirm-box" role="alertdialog" aria-modal="true"><p></p>'
+      + '<div class="confirm-actions"><button type="button" class="btn btn-sm" data-r="0">Cancel</button>'
+      + '<button type="button" class="btn btn-danger btn-sm" data-r="1"></button></div></div>';
+    wrap.querySelector('p').textContent = message;
+    wrap.querySelector('[data-r="1"]').textContent = okLabel;
+    const done = (ok) => {
+      document.removeEventListener('keydown', onKey, true);
+      wrap.remove();
+      if (prevFocus && prevFocus.focus) prevFocus.focus();
+      resolve(ok);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+    };
+    wrap.addEventListener('click', (e) => {
+      if (e.target === wrap) return done(false);
+      const r = e.target.closest('[data-r]');
+      if (r) done(r.dataset.r === '1');
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-r="0"]').focus();
+  });
+}
+
+// navigator.clipboard is often denied in the sandboxed pane; fall back to a
+// hidden textarea + execCommand('copy').
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
 }
 
 function extractSettingsChanged(res) {
@@ -1941,7 +2019,7 @@ function renderHeaderAndAlerts() {
     offEl.classList.remove('hidden');
     const detail = state.offlineError ? (' (' + state.offlineError + ')') : '';
     $('#alert-offline-msg').innerHTML =
-      'Cannot reach the local MoonAGY gateway' + esc(detail) + '. Start it with <code>moonagy serve</code> or install the service with <code>./install.sh</code>.';
+      'Cannot reach the local Liftgate gateway' + esc(detail) + '. Start it with <code>liftgate serve</code> or install the service with <code>./install.sh</code>.';
     welEl.classList.add('hidden');
     penEl.classList.add('hidden');
   } else {
@@ -3085,10 +3163,10 @@ function bindProviderEvents() {
         renderProviders();
         renderModelCatalog();
       };
-      item.querySelector('.m-del').onclick = () => {
+      item.querySelector('.m-del').onclick = async () => {
         const p = getP();
         const m = p && p.models[mi];
-        if (m && !window.confirm('Remove model “' + m.id + '” from ' + (p.name || p.id) + '? This draft will take effect after Save & Apply.')) return;
+        if (m && !(await confirmDialog('Remove model “' + m.id + '” from ' + (p.name || p.id) + '? This draft will take effect after Save & Apply.'))) return;
         if (m) {
           delete state.openModel[p.id + '::' + m.id];
           delete state.modelTest[p.id + '::' + m.id];
@@ -3119,9 +3197,9 @@ function bindProviderEvents() {
       syncProvBody(false);
       fetchModelsForProvider(pi, e.currentTarget);
     };
-    card.querySelector('.p-del').onclick = () => {
+    card.querySelector('.p-del').onclick = async () => {
       const p = getP();
-      if (!window.confirm('Delete provider “' + (p.name || p.id) + '” and its ' + (p.models || []).length + ' model(s)? This draft will take effect after Save & Apply.')) return;
+      if (!(await confirmDialog('Delete provider “' + (p.name || p.id) + '” and its ' + (p.models || []).length + ' model(s)? This draft will take effect after Save & Apply.', 'Delete'))) return;
       delete state.openSettings[p.id];
       delete state.openProvAdvanced[p.id];
       delete state.discovered[p.id];
@@ -3379,9 +3457,9 @@ function renderIntegration() {
   $('#sync-status-box').innerHTML =
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' + dBadge + cBadge + iBadge + '</div>' +
     '<div class="mut">Hook: <code>' + esc(dh.rcFile || dh.envFile || '—') + '</code></div>' +
-    '<div class="mut">Settings: <code>' + esc(agy.settingsPath || '—') + '</code>' + (agy.backupExists ? ' · .moonagy.bak present' : '') + '</div>' +
-    (ide.installed ? '<div class="mut">IDE: <code>' + esc(ide.settingsPath || '—') + '</code>' + (ide.backupExists ? ' · .moonagy.bak present' : '') + (ide.note ? ' · ' + esc(ide.note) : '') + '</div>' : '') +
-    '<div class="mut" style="margin-top:6px;">Native Google, Claude, and GPT models stay untouched; only MoonAGY entries are appended. If newly synced models do not appear, restart Antigravity.</div>';
+    '<div class="mut">Settings: <code>' + esc(agy.settingsPath || '—') + '</code>' + (agy.backupExists ? ' · .liftgate.bak present' : '') + '</div>' +
+    (ide.installed ? '<div class="mut">IDE: <code>' + esc(ide.settingsPath || '—') + '</code>' + (ide.backupExists ? ' · .liftgate.bak present' : '') + (ide.note ? ' · ' + esc(ide.note) : '') + '</div>' : '') +
+    '<div class="mut" style="margin-top:6px;">Native Google, Claude, and GPT models stay untouched; only Liftgate entries are appended. If newly synced models do not appear, restart Antigravity.</div>';
   $('#agy-snippet').textContent = JSON.stringify({ modelProvider: 'gemini', customModelsConfig: { customModels: agy.snippet || [] } }, null, 2);
 }
 
@@ -3633,7 +3711,7 @@ function renderChatGPTAccounts() {
   el.querySelectorAll('.cgpt-del').forEach((b) => {
     b.onclick = async () => {
       const account = list.find((a) => a.id === b.dataset.id);
-      if (!window.confirm('Sign out and remove ChatGPT account “' + (account?.email || account?.name || b.dataset.id) + '”? This takes effect immediately.')) return;
+      if (!(await confirmDialog('Sign out and remove ChatGPT account “' + (account?.email || account?.name || b.dataset.id) + '”? This takes effect immediately.', 'Sign out'))) return;
       try {
         await api('/api/chatgpt/remove', 'POST', { accountId: b.dataset.id });
         toast('Removed ChatGPT account.');
@@ -3860,8 +3938,8 @@ function init() {
   };
   $('#btn-chatgpt-copy-url').onclick = async () => {
     const url = $('#chatgpt-signin-link')?.href || '';
-    try { await navigator.clipboard.writeText(url); toast('Login URL copied.'); }
-    catch { toast('Clipboard unavailable — copy the link manually.', 'err'); }
+    if (await copyText(url)) toast('Login URL copied.');
+    else toast('Clipboard unavailable — copy the link manually.', 'err');
   };
   const savePoolCfg = async () => {
     try {
@@ -3917,6 +3995,12 @@ function init() {
         };
       });
       const idx = state.config.providers.findIndex((p) => p.id === 'chatgpt-sub');
+      // Keep the user's settings for models that are already configured.
+      const prevModels = idx >= 0 ? (state.config.providers[idx].models || []) : [];
+      models.forEach((m, i) => {
+        const prev = prevModels.find((x) => x.id === m.id);
+        if (prev) models[i] = prev;
+      });
       const prov = {
         id: 'chatgpt-sub', name: 'ChatGPT Subscription', enabled: true, api: 'openai-responses',
         baseUrl: res.baseUrl || (isCodex ? 'https://chatgpt.com/backend-api/codex' : 'https://api.openai.com/v1'),
@@ -3950,6 +4034,7 @@ function init() {
   $('#btn-agy-apply').onclick = (e) => applyAntigravitySync(e.currentTarget);
   $('#btn-agy-remove').onclick = async (e) => {
     const btn = e.currentTarget;
+    if (!(await confirmDialog('Remove all Liftgate models from Antigravity (App and IDE settings)? Your providers stay saved; Apply integration brings them back.'))) return;
     btn.disabled = true;
     try {
       const res = await api('/api/antigravity/sync', 'POST', { action: 'remove' });
@@ -3965,9 +4050,26 @@ function init() {
       btn.disabled = false;
     }
   };
+  document.querySelectorAll('.pipe-node[data-jump]').forEach((b) => {
+    b.onclick = () => {
+      const input = document.getElementById(b.dataset.jump);
+      if (!input) return;
+      const box = input.closest('.field, .row, .setting, .toggle-row') || input.parentElement;
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      box.classList.add('jump-flash');
+      setTimeout(() => box.classList.remove('jump-flash'), 1200);
+      input.focus({ preventScroll: true });
+    };
+  });
   $('#btn-copy-snippet').onclick = async () => {
-    try { await navigator.clipboard.writeText($('#agy-snippet').textContent); toast('Copied JSON.'); }
-    catch { toast('Clipboard unavailable.', 'err'); }
+    const snippet = $('#agy-snippet');
+    if (await copyText(snippet.textContent)) { toast('Copied JSON.'); return; }
+    const range = document.createRange();
+    range.selectNodeContents(snippet);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    toast('Clipboard blocked here — JSON selected, press Ctrl+C.', 'err');
   };
   ['#sub-routing', '#sub-integration', '#panel-advanced'].forEach((s) => {
     $(s).addEventListener('change', () => markDirty(true));

@@ -1,4 +1,4 @@
-//! `moonagy chatgpt ...`: accounts, pool, subscription models and quota.
+//! `liftgate chatgpt ...`: accounts, pool, subscription models and quota.
 
 use super::provider::{dedupe_provider_aliases, sync_if};
 use super::{ConfigArg, print_json};
@@ -184,7 +184,7 @@ pub(crate) async fn cmd_chatgpt(a: ChatgptArgs) -> Result<()> {
                 return Ok(());
             }
             if accounts.is_empty() {
-                println!("No ChatGPT accounts signed in. Run `moonagy chatgpt login` (Codex OAuth) or `moonagy chatgpt import-codex`.");
+                println!("No ChatGPT accounts signed in. Run `liftgate chatgpt login` (Codex OAuth) or `liftgate chatgpt import-codex`.");
                 return Ok(());
             }
             println!("Pool: strategy={} stickyLimit={}", pool.strategy, pool.sticky_limit);
@@ -308,7 +308,8 @@ async fn cmd_models(c: Common, add: bool, sync: bool) -> Result<()> {
     let (base_url, default_ctx) = if is_codex { (auth::DEFAULT_CODEX_BASE_URL, 272_000) } else { (auth::DEFAULT_SIWC_RESOURCE_URL, 400_000) };
     if add && !infos.is_empty() {
         let mut cfg = store.get();
-        let mut models: Vec<ModelConfig> = infos.iter().map(|m| subscription_model(m, default_ctx)).collect();
+        let existing = cfg.providers.iter().find(|p| p.id == "chatgpt-sub").map(|p| p.models.clone()).unwrap_or_default();
+        let mut models = merge_subscription_models(&existing, infos.iter().map(|m| subscription_model(m, default_ctx)).collect());
         dedupe_provider_aliases(&cfg, "chatgpt-sub", "chatgpt", &mut models);
         // Pool mode by default (all enabled accounts rotate); an explicit
         // --account pins the provider to that account.
@@ -345,6 +346,20 @@ async fn cmd_models(c: Common, add: bool, sync: bool) -> Result<()> {
 
 /// Maps backend model metadata to a provider model, filling sensible
 /// defaults where the backend leaves fields out.
+/// Keeps the user's settings (on/off, alias, roles, effort) for models that
+/// are already configured and adds new ones in the backend's order. Models
+/// the backend no longer lists (or that were added by hand) stay at the end,
+/// as Liftgate Studio's "Fetch & add models" does.
+pub(crate) fn merge_subscription_models(existing: &[ModelConfig], fetched: Vec<ModelConfig>) -> Vec<ModelConfig> {
+    let mut out: Vec<ModelConfig> = fetched.into_iter().map(|m| existing.iter().find(|e| e.id == m.id).cloned().unwrap_or(m)).collect();
+    for e in existing {
+        if !out.iter().any(|m| m.id == e.id) {
+            out.push(e.clone());
+        }
+    }
+    out
+}
+
 pub(crate) fn subscription_model(m: &auth::ChatGPTModelInfo, default_ctx: i64) -> ModelConfig {
     let efforts = if m.reasoning_efforts.is_empty() { vec!["low".into(), "medium".into(), "high".into()] } else { m.reasoning_efforts.clone() };
     let default_level = if m.default_effort.is_empty() { "medium".to_string() } else { m.default_effort.clone() };

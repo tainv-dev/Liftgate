@@ -28,7 +28,7 @@ const OPENROUTER: (&str, &str) = (
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#6467f2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M8.3 11 15.6 8M8.3 13l7.3 3"/></svg>"##,
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#8b8eff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M8.3 11 15.6 8M8.3 13l7.3 3"/></svg>"##,
 );
-const MOONAGY: (&str, &str) = (
+const LIFTGATE: (&str, &str) = (
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10Z"/></svg>"##,
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10Z"/></svg>"##,
 );
@@ -37,7 +37,7 @@ fn svg_data_uri(svg: &str) -> String {
     format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg.trim()))
 }
 
-/// Antigravity's ModelDetails.iconDetails for a MoonAGY provider/model.
+/// Antigravity's ModelDetails.iconDetails for a Liftgate provider/model.
 pub(crate) fn catalog_icon_details(p: &ProviderConfig, m: &ModelConfig) -> Value {
     let key = format!("{} {} {} {} {}", p.id, p.name, p.api, m.id, m.name).to_lowercase();
     let has = |s: &str| key.contains(s);
@@ -54,7 +54,7 @@ pub(crate) fn catalog_icon_details(p: &ProviderConfig, m: &ModelConfig) -> Value
     } else if has("openrouter") {
         OPENROUTER
     } else {
-        MOONAGY
+        LIFTGATE
     };
     json!({"uri": svg_data_uri(pair.0), "darkUri": svg_data_uri(pair.1)})
 }

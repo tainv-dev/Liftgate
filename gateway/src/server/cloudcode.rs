@@ -1,4 +1,4 @@
-//! CloudCode (`/v1internal`) and AICode passthrough, with MoonAGY model and
+//! CloudCode (`/v1internal`) and AICode passthrough, with Liftgate model and
 //! orchestrator-role injection into the catalog/experiment responses.
 
 use super::*;
@@ -119,7 +119,7 @@ fn sanitize_value(v: &mut Value) -> bool {
                 modified |= sanitize_value(child);
             }
             for key in ["thoughtSignature", "thought_signature"] {
-                let synthetic = node.get(key).and_then(Value::as_str).is_some_and(protocol::is_moonagy_synthetic_thought_signature);
+                let synthetic = node.get(key).and_then(Value::as_str).is_some_and(protocol::is_liftgate_synthetic_thought_signature);
                 if !synthetic {
                     continue;
                 }
@@ -430,7 +430,7 @@ fn first_orchestrator_model(cfg: &Config) -> Option<&ModelConfig> {
     cfg.providers.iter().filter(|p| p.enabled).flat_map(|p| p.models.iter()).find(|m| m.enabled && m.allows_role("orchestrator"))
 }
 
-/// Injects enabled MoonAGY models into Antigravity's FetchAvailableModels
+/// Injects enabled Liftgate models into Antigravity's FetchAvailableModels
 /// response so they appear beside native models in the picker.
 pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Config) {
     if !doc.get("models").is_some_and(Value::is_object) {
@@ -456,7 +456,7 @@ pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Con
     for p in cfg.providers.iter().filter(|p| p.enabled) {
         for m in p.models.iter().filter(|m| m.enabled) {
             let display = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
-            let base_key = format!("moonagy/{}", model_alias(m));
+            let base_key = format!("liftgate/{}", model_alias(m));
             let levels = pick_display_levels(m);
             if use_grouped && m.reasoning && levels.len() > 1 {
                 // Default: the model's own default level when offered, else
@@ -558,7 +558,7 @@ fn enabled_keys_for_role(cfg: &Config, role: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for p in cfg.providers.iter().filter(|p| p.enabled) {
         for m in p.models.iter().filter(|m| m.enabled && m.allows_role(role)) {
-            let k = format!("moonagy/{}", model_alias(m));
+            let k = format!("liftgate/{}", model_alias(m));
             if !out.contains(&k) {
                 out.push(k);
             }
@@ -600,7 +600,7 @@ fn inject_roles_flag_list(mut flags: Vec<Value>, cfg: &Config) -> Vec<Value> {
         roles = parsed;
     }
     if cfg.antigravity.unlock_orchestrator {
-        // MoonAGY keys first: the UI defaults to the first enabled model per role.
+        // Liftgate keys first: the UI defaults to the first enabled model per role.
         roles.orchestrators = append_unique(orch, &roles.orchestrators);
         roles.executors = append_unique(exec, &roles.executors);
     } else {

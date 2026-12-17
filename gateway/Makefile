@@ -1,4 +1,4 @@
-BINARY := moonagy
+BINARY := liftgate
 BIN_DIR ?= $(HOME)/.local/bin
 
 .PHONY: all build test lint fmt install-local setup clean

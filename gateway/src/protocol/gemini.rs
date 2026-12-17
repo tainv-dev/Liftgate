@@ -28,7 +28,7 @@ pub fn is_placeholder_thought_signature(sig: &str) -> bool {
 }
 
 /// Signatures encoded by this bridge (never valid native Gemini signatures).
-pub fn is_moonagy_synthetic_thought_signature(sig: &str) -> bool {
+pub fn is_liftgate_synthetic_thought_signature(sig: &str) -> bool {
     let Ok(decoded) = B64.decode(sig.trim()) else { return false };
     let s = String::from_utf8_lossy(&decoded);
     s.starts_with("agy-openai-reasoning-v1:") || s.starts_with(ANTHROPIC_THOUGHT_SIGNATURE_PREFIX) || s.starts_with(RAW_THOUGHT_SIGNATURE_PREFIX)
@@ -301,13 +301,13 @@ mod tests {
     #[test]
     fn signature_roundtrip() {
         let enc = encode_thought_signature("EqQBCkYIBxgCKkBabc");
-        assert!(is_moonagy_synthetic_thought_signature(&enc));
+        assert!(is_liftgate_synthetic_thought_signature(&enc));
         assert_eq!(decode_anthropic_thought_signature(&enc), "EqQBCkYIBxgCKkBabc");
         assert_eq!(encode_thought_signature("skip_thought_signature_validator"), PLACEHOLDER_THOUGHT_SIGNATURE);
         assert_eq!(B64.decode(PLACEHOLDER_THOUGHT_SIGNATURE).unwrap(), b"skip_thought_signature_validator");
         assert_eq!(decode_anthropic_thought_signature(PLACEHOLDER_THOUGHT_SIGNATURE), "");
         assert_eq!(decode_anthropic_thought_signature("bm90LW91cnM="), "");
-        assert!(!is_moonagy_synthetic_thought_signature("bm90LW91cnM="));
+        assert!(!is_liftgate_synthetic_thought_signature("bm90LW91cnM="));
     }
 
     #[test]

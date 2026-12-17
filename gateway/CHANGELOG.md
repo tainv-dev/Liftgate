@@ -1,12 +1,17 @@
 # Changelog
 
-All notable changes to **moonagy** are documented here. Format follows
+All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
-## [2.0.0] - 2026-12-17
+## [2.0.0] - 2026-12-18
 
 ### Changed
+- **Renamed MoonAGY to Liftgate**: binary `liftgate`, config folder
+  `liftgate`, plugin and Studio "Liftgate Studio", IDE extension `liftgate-ide`,
+  Start Menu shortcut "Antigravity (Liftgate)". The first run moves the
+  `moonagy` settings folder (providers, ChatGPT accounts, metrics) and removes
+  the old binary, background service, plugin and shell hooks.
 - **Rewritten in Rust** (single binary: `tokio` + `axum`, `reqwest`/rustls,
   `clap`). CLI flags, config format, admin API and plugin are unchanged; the
   Antigravity plugin is embedded with `include_dir!`. Build with
@@ -25,13 +30,26 @@ All notable changes to **moonagy** are documented here. Format follows
   `persistent`) in `chatgpt models`, `add-provider` and Studio quick-add.
 - **Max** and **Ultra** levels in the Antigravity model picker; grouped models
   now select their own default effort instead of always High.
-- `moonagy chatgpt usage [--force]`.
+- `liftgate chatgpt usage [--force]`.
+- The gateway reloads its config file within a second when another process
+  (the CLI, an editor) changes it, and saving from Studio no longer overwrites
+  those changes.
 
 ### Fixed
 - The circuit breaker's half-open probe slot is released when the client
   disconnects mid-request or mid-stream, so a provider can recover.
 - `chatgpt models` no longer defaults unknown models to their most expensive
   effort level.
+- Refreshing ChatGPT models (`chatgpt models --add`, Studio's *Fetch & add
+  models*) keeps your on/off and other per-model settings and adds new models
+  such as `gpt-6.3-astra`.
+- Liftgate Studio buttons that did nothing inside Antigravity's sandboxed side
+  pane now work: removing a model or provider, signing out a ChatGPT account
+  and *Remove integration* ask in an in-page dialog instead of the blocked
+  `confirm()`, and *Copy* falls back when the clipboard API is denied. The
+  routing pipeline chips now jump to their settings.
+- Installing the plugin replaces it in one step, so a plugin locked by a
+  running Antigravity is left intact instead of half-deleted.
 
 ## [1.3.0] - 2026-12-02
 

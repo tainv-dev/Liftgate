@@ -1,4 +1,4 @@
-//! Command-line interface (port of cmd/moonagy).
+//! Command-line interface (port of cmd/liftgate).
 
 mod chatgpt;
 mod plugin;
@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Parser)]
-#[command(name = "moonagy", version, about = "Local MoonAGY / BYOK gateway & Studio for Google Antigravity", disable_help_subcommand = true)]
+#[command(name = "liftgate", version, about = "Local Liftgate / BYOK gateway & Studio for Google Antigravity", disable_help_subcommand = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -40,7 +40,7 @@ impl ConfigArg {
 #[derive(Subcommand)]
 #[allow(clippy::large_enum_variant, reason = "parsed once per process")]
 enum Command {
-    /// Start the loopback gateway (UI: MoonAGY Studio plugin)
+    /// Start the loopback gateway (UI: Liftgate Studio plugin)
     Serve {
         #[command(flatten)]
         config: ConfigArg,
@@ -56,7 +56,7 @@ enum Command {
     TestTools(provider::TestToolsArgs),
     /// Manage ChatGPT accounts, the account pool and subscription models
     Chatgpt(chatgpt::ChatgptArgs),
-    /// Launch an isolated agy CLI session routed through moonagy
+    /// Launch an isolated agy CLI session routed through liftgate
     Agy {
         /// Arguments passed to agy unchanged
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -66,7 +66,7 @@ enum Command {
     SyncAntigravity {
         #[command(flatten)]
         config: ConfigArg,
-        /// Remove moonagy entries from settings.json
+        /// Remove liftgate entries from settings.json
         #[arg(long)]
         remove: bool,
         /// Unlock Orchestrator/Executor mode (persists; =false disables)
@@ -95,7 +95,7 @@ enum Command {
         #[arg(long, num_args = 0..=1, default_missing_value = "true", value_name = "BOOL")]
         unlock_orchestrator: Option<bool>,
     },
-    /// Install the MoonAGY Studio plugin (sidecar UI, MCP, rules, skill)
+    /// Install the Liftgate Studio plugin (sidecar UI, MCP, rules, skill)
     InstallPlugin {
         /// Plugin directory (default: ./plugin if present, else the embedded copy)
         #[arg(long)]
@@ -136,6 +136,13 @@ pub fn run() -> i32 {
         let _ = Cli::command().print_help();
         return 0;
     };
+    // One-time move of a pre-rename MoonAGY config directory. Reported on
+    // stderr so `--json` output and the MCP stdio stream stay clean.
+    match config::migrate_legacy_config_dir() {
+        Ok(Some(dir)) => eprintln!("✓ Moved MoonAGY settings to {}", dir.display()),
+        Ok(None) => {}
+        Err(e) => eprintln!("! Could not move MoonAGY settings to the Liftgate folder: {e:#}"),
+    }
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -215,8 +222,8 @@ async fn cmd_serve(config: ConfigArg, port: Option<u16>) -> Result<()> {
     let tel = telemetry::Store::new(Some(config::default_data_dir()?));
     let state = server::AppState::new(store.clone(), tel.clone(), HostEnv::detect()?);
     let addr = state.listen_addr();
-    println!("moonagy v{VERSION} listening on http://{addr}");
-    println!("  MoonAGY Studio : Open the MoonAGY Studio panel in Antigravity");
+    println!("liftgate v{VERSION} listening on http://{addr}");
+    println!("  Liftgate Studio : Open the Liftgate Studio panel in Antigravity");
     println!("  Gemini Proxy   : http://{addr}/v1beta/models");
     println!("  Config Vault   : {}", store.path().display());
     let res = server::serve(state, shutdown_signal()).await;
@@ -231,7 +238,7 @@ async fn cmd_sync(config: ConfigArg, remove: bool, unlock: Option<bool>) -> Resu
             eprintln!("! Ignoring --unlock-orchestrator because --remove was specified; the setting is unchanged.");
         }
         let st = antigravity::remove_sync(&store.get())?;
-        println!("Removed moonagy models from {} (Google OAuth untouched).", st.settings_path);
+        println!("Removed liftgate models from {} (Google OAuth untouched).", st.settings_path);
         return Ok(());
     }
     if let Some(enabled) = unlock {
@@ -301,11 +308,11 @@ async fn gateway_config_http_error(method: &str, resp: reqwest::Response) -> any
 
 async fn cmd_status(config: ConfigArg) -> Result<()> {
     let base = antigravity::endpoint_base(&config.open()?.get());
-    let resp = gateway_client(Duration::from_secs(3)).get(format!("{base}/api/v1/overview")).send().await.with_context(|| format!("gateway offline at {base} (start with `moonagy serve`)"))?;
+    let resp = gateway_client(Duration::from_secs(3)).get(format!("{base}/api/v1/overview")).send().await.with_context(|| format!("gateway offline at {base} (start with `liftgate serve`)"))?;
     let ov: Value = resp.json().await?;
     print_json(&json!({
         "endpoint": ov["endpoint"],
-        "ui": "MoonAGY Studio plugin",
+        "ui": "Liftgate Studio plugin",
         "uptimeSec": ov["uptimeSec"],
         "inFlight": ov["inFlight"],
         "health": ov["health"],
@@ -357,7 +364,7 @@ async fn cmd_doctor(config: ConfigArg, json_out: bool) -> Result<()> {
         return Ok(());
     }
 
-    println!("moonagy Doctor Diagnostics");
+    println!("liftgate Doctor Diagnostics");
     println!("===========================");
     println!("[Config Vault]     {} (exists={}, providers={})", store.path().display(), store.exists(), cfg.providers.len());
     match &val_err {
@@ -376,7 +383,7 @@ async fn cmd_doctor(config: ConfigArg, json_out: bool) -> Result<()> {
         println!("[Antigravity IDE]  - Not detected (App 2.0 / CLI integration only)");
     }
     if online {
-        println!("[Gateway]          ✓ Running at {base} (UI: MoonAGY Studio plugin)");
+        println!("[Gateway]          ✓ Running at {base} (UI: Liftgate Studio plugin)");
         for r in &probes {
             let s = |k: &str| r[k].as_str().map(String::from).unwrap_or_else(|| r[k].to_string());
             if r["ok"].as_bool().unwrap_or(false) {
@@ -386,7 +393,7 @@ async fn cmd_doctor(config: ConfigArg, json_out: bool) -> Result<()> {
             }
         }
     } else {
-        println!("[Gateway]          - Offline at {base} (start with `moonagy serve` or `moonagy install`)");
+        println!("[Gateway]          - Offline at {base} (start with `liftgate serve` or `liftgate install`)");
     }
     Ok(())
 }
@@ -411,6 +418,9 @@ fn cmd_install(sync: bool, unlock: Option<bool>) -> Result<()> {
             println!("✓ Orchestrator unlock {} saved locally before service installation.", if enabled { "enabled" } else { "disabled" });
         }
     }
+    if let Some(msg) = antigravity::service::remove_legacy_service() {
+        println!("✓ {msg}");
+    }
     println!("✓ {}", antigravity::service::install_service(None)?);
     if sync && let Ok(store) = &store {
         match antigravity::apply_sync(&store.get()) {
@@ -427,15 +437,15 @@ fn cmd_uninstall(keep_settings: bool, purge: bool) -> Result<()> {
         && let Ok(store) = Store::new(None)
         && let Ok(st) = antigravity::remove_sync(&store.get())
     {
-        println!("✓ Cleaned moonagy entries from {}", st.settings_path);
+        println!("✓ Cleaned liftgate entries from {}", st.settings_path);
     }
     if purge {
         if let Ok(dir) = config::default_config_dir() {
-            if dir.file_name().is_some_and(|n| n == "moonagy") {
+            if dir.file_name().is_some_and(|n| n == "liftgate") {
                 let _ = std::fs::remove_dir_all(&dir);
                 println!("✓ Purged config & telemetry vault: {}", dir.display());
             } else {
-                eprintln!("! Skipped unsafe --purge on non-moonagy dir {:?}; remove files manually", dir.display().to_string());
+                eprintln!("! Skipped unsafe --purge on non-liftgate dir {:?}; remove files manually", dir.display().to_string());
             }
         }
         if let Some(home) = crate::fsutil::home_dir() {
@@ -453,7 +463,7 @@ async fn cmd_agy(args: Vec<String>) -> Result<i32> {
     let cfg = Store::new(None)?.get();
     let base = antigravity::endpoint_base(&cfg);
     if gateway_client(Duration::from_secs(2)).get(format!("{base}/healthz")).send().await.is_err() {
-        bail!("moonagy gateway is not running at {base} — start it with `moonagy serve` or `moonagy install`");
+        bail!("liftgate gateway is not running at {base} — start it with `liftgate serve` or `liftgate install`");
     }
     let mut final_args = args;
     if !final_args.iter().any(|a| a == "--model" || a.starts_with("--model=")) {
@@ -464,10 +474,10 @@ async fn cmd_agy(args: Vec<String>) -> Result<i32> {
     }
     let status = tokio::process::Command::new("agy")
         .args(&final_args)
-        .env("GEMINI_API_KEY", "moonagy-local")
+        .env("GEMINI_API_KEY", "liftgate-local")
         .env("GOOGLE_GEMINI_BASE_URL", &base)
         .env("GEMINI_API_BASE_URL", &base)
-        .env("MOONAGY_ACTIVE", "1")
+        .env("LIFTGATE_ACTIVE", "1")
         .status()
         .await
         .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { anyhow!("`agy` CLI not found in PATH") } else { anyhow!("launch agy: {e}") })?;

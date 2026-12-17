@@ -372,7 +372,7 @@ pub(crate) async fn cmd_test_tools(a: TestToolsArgs) -> Result<()> {
         .json(&json!({"providerId": provider, "modelId": opt(&a.model)}))
         .send()
         .await
-        .with_context(|| format!("gateway offline at {base} (start with `moonagy serve`)"))?;
+        .with_context(|| format!("gateway offline at {base} (start with `liftgate serve`)"))?;
     let raw = resp.text().await?;
     if a.json {
         println!("{raw}");

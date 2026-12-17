@@ -1,9 +1,9 @@
 {
-  "name": "moonagy-ide",
-  "displayName": "MoonAGY",
-  "description": "Control panel for MoonAGY local gateway on Windows: Start/Restart/Stop gateway, sync models into the IDE settings, and manage ChatGPT/API providers.",
+  "name": "liftgate-ide",
+  "displayName": "Liftgate",
+  "description": "Control panel for Liftgate local gateway on Windows: Start/Restart/Stop gateway, sync models into the IDE settings, and manage ChatGPT/API providers.",
   "version": "1.0.0",
-  "publisher": "moonagy",
+  "publisher": "liftgate",
   "author": "moonio.vn",
   "engines": {
     "vscode": "^1.80.0"
@@ -19,29 +19,29 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "moonagy-bar",
-          "title": "MoonAGY",
+          "id": "liftgate-bar",
+          "title": "Liftgate",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "moonagy-bar": [
+      "liftgate-bar": [
         {
           "type": "webview",
-          "id": "moonagyView",
-          "name": "MoonAGY"
+          "id": "liftgateView",
+          "name": "Liftgate"
         }
       ]
     },
     "commands": [
       {
-        "command": "moonagy.open",
-        "title": "MoonAGY: Open Panel"
+        "command": "liftgate.open",
+        "title": "Liftgate: Open Panel"
       },
       {
-        "command": "moonagy.restartGateway",
-        "title": "MoonAGY: Restart Gateway"
+        "command": "liftgate.restartGateway",
+        "title": "Liftgate: Restart Gateway"
       }
     ]
   }

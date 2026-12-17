@@ -1,4 +1,4 @@
-//! Admin REST API used by MoonAGY Studio, the CLI and the MCP server.
+//! Admin REST API used by Liftgate Studio, the CLI and the MCP server.
 //! JSON shapes match the original Go gateway so existing clients keep working.
 
 use super::proxy::{

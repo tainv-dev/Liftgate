@@ -135,7 +135,7 @@ async fn end_to_end_gemini_to_anthropic_and_admin() {
     let c = reqwest::Client::new();
 
     // SSE stream on the fast tier.
-    let r = c.post(format!("{}/v1beta/models/moonagy-fast:streamGenerateContent?alt=sse", ts.base)).body(r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#).send().await.unwrap();
+    let r = c.post(format!("{}/v1beta/models/liftgate-fast:streamGenerateContent?alt=sse", ts.base)).body(r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#).send().await.unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["content-type"], "text/event-stream");
     let body = r.text().await.unwrap();
@@ -154,8 +154,8 @@ async fn end_to_end_gemini_to_anthropic_and_admin() {
         .send()
         .await
         .unwrap();
-    assert_eq!(r.headers()["x-moonagy-route"], "multimodal-reroute");
-    assert_eq!(r.headers()["x-moonagy-model"], "qwen4-max");
+    assert_eq!(r.headers()["x-liftgate-route"], "multimodal-reroute");
+    assert_eq!(r.headers()["x-liftgate-model"], "qwen4-max");
     let g: Value = r.json().await.unwrap();
     assert!(g.to_string().contains("Unary reply from qwen4-max"));
 
@@ -174,7 +174,7 @@ async fn end_to_end_gemini_to_anthropic_and_admin() {
     assert_eq!(r.status(), 403);
 
     let root = c.get(format!("{}/", ts.base)).send().await.unwrap().text().await.unwrap();
-    assert!(root.contains("moonagy"));
+    assert!(root.contains("liftgate"));
     assert_eq!(c.get(format!("{}/ui/", ts.base)).send().await.unwrap().status(), 404);
 
     let sum = ts.wait_requests(3).await;
@@ -219,7 +219,7 @@ fn url_builders_and_path_parsing() {
     assert_eq!(parse_gemini_action_path("/models/accounts/fireworks/models/deepseek-v3:streamGenerateContent"), Some(("accounts/fireworks/models/deepseek-v3".into(), "streamGenerateContent".into())));
     assert_eq!(parse_gemini_action_path("/v1beta/models/x:embed"), None);
     assert_eq!(parse_gemini_action_path("/v1beta/models/:generateContent"), None);
-    assert_eq!(derive_prompt_cache_key("p", "m").len(), "moonagy-".len() + 16);
+    assert_eq!(derive_prompt_cache_key("p", "m").len(), "liftgate-".len() + 16);
     assert!(is_allowed_loopback_host("127.0.0.1:24180"));
     assert!(is_allowed_loopback_host("[::1]:24180"));
     assert!(is_allowed_loopback_host("localhost"));
@@ -352,7 +352,7 @@ async fn codex_unary_over_sse_with_astra_effort() {
     let r =
         reqwest::Client::new().post(format!("{}/v1beta/models/gpt-6.3-astra@ultra:generateContent", ts.base)).body(r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#).send().await.unwrap();
     assert_eq!(r.status(), 200);
-    assert_eq!(r.headers()["x-moonagy-account"], "a1");
+    assert_eq!(r.headers()["x-liftgate-account"], "a1");
     let g: Value = r.json().await.unwrap();
     assert!(g.to_string().contains("Astra says hi"), "{g}");
     let p = cap.payloads.lock()[0].clone();
@@ -377,7 +377,7 @@ async fn codex_streaming_and_pool_429_failover() {
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
-    assert_eq!(r.headers()["x-moonagy-account"], "a2");
+    assert_eq!(r.headers()["x-liftgate-account"], "a2");
     let body = r.text().await.unwrap();
     assert!(body.contains("Astra says hi"), "{body}");
     assert_eq!(cap.hits.load(Ordering::SeqCst), 2);
@@ -452,25 +452,25 @@ fn catalog_injection_grouped_and_flat() {
         json!({"models": {"gemini-x": {"model": "MODEL_PLACEHOLDER_M334"}}, "groupedModels": {"g": {}}, "agentModelSorts": [{"displayName": "Recommended", "groups": [{"modelIds": ["gemini-x"]}]}]});
     cloudcode::inject_models_into_catalog(doc.as_object_mut().unwrap(), &cfg);
     let models = doc["models"].as_object().unwrap();
-    let high = &models["moonagy/gpt-6.3-astra-high"];
+    let high = &models["liftgate/gpt-6.3-astra-high"];
     assert_eq!(high["modelUrl"], "gemini-api://gpt-6.3-astra@high");
     assert_eq!(high["maxTokens"], 272_000 + 128_000);
     assert_ne!(high["model"], "MODEL_PLACEHOLDER_M334");
     assert!(high["iconDetails"]["uri"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
     // The model's own default (low) is selected and listed first.
-    let group = &doc["groupedModels"]["moonagy/gpt-6.3-astra"];
+    let group = &doc["groupedModels"]["liftgate/gpt-6.3-astra"];
     assert_eq!(group["defaultThinkingSuffix"], "low");
     let suffixes: Vec<&str> = group["supportedThinkingLevels"].as_array().unwrap().iter().map(|l| l["thinkingSuffix"].as_str().unwrap()).collect();
     assert_eq!(suffixes, ["low", "medium", "high", "xhigh", "ultra"]);
-    let ultra = &models["moonagy/gpt-6.3-astra-ultra"];
+    let ultra = &models["liftgate/gpt-6.3-astra-ultra"];
     assert_eq!(ultra["modelUrl"], "gemini-api://gpt-6.3-astra@ultra");
     assert_eq!(ultra["displayName"], "gpt-6.3-astra (Ultra)");
     assert_eq!(ultra["thinkingLevel"], 4, "Antigravity only knows levels 1-4");
-    let flat = &models["moonagy/claude-sonnet-api"];
+    let flat = &models["liftgate/claude-sonnet-api"];
     assert_eq!(flat["modelUrl"], "gemini-api://claude-sonnet-api");
     let ids = doc["agentModelSorts"][0]["groups"][0]["modelIds"].as_array().unwrap();
     assert_eq!(ids[0], "gemini-x");
-    assert_eq!(ids[1], "moonagy/gpt-6.3-astra-low");
+    assert_eq!(ids[1], "liftgate/gpt-6.3-astra-low");
     assert!(!models.contains_key("gemini-pro-orchestrator"));
 }
 
@@ -480,14 +480,14 @@ fn roles_flags_injection_and_unlock() {
     let mut doc = json!({"flags": [{"name": "orchestrator-model-roles", "stringValue": "{\"orchestrators\":[\"n1\"],\"executors\":[\"e1\"]}"}]});
     cloudcode::inject_roles_into_experiments(doc.as_object_mut().unwrap(), &cfg);
     let roles: Value = serde_json::from_str(doc["flags"][0]["stringValue"].as_str().unwrap()).unwrap();
-    assert_eq!(roles["executors"], json!(["e1", "moonagy/gpt-6.3-astra", "moonagy/claude-sonnet-api"]));
+    assert_eq!(roles["executors"], json!(["e1", "liftgate/gpt-6.3-astra", "liftgate/claude-sonnet-api"]));
 
     let cfg = catalog_cfg(true);
     let mut doc = json!({});
     cloudcode::inject_roles_into_ai_code_config(doc.as_object_mut().unwrap(), &cfg);
     let roles: Value = serde_json::from_str(doc["experimentConfig"]["experimentFlags"][0]["stringValue"].as_str().unwrap()).unwrap();
-    assert_eq!(roles["orchestrators"][0], "moonagy/gpt-6.3-astra");
-    assert_eq!(roles["executors"][0], "moonagy/gpt-6.3-astra");
+    assert_eq!(roles["orchestrators"][0], "liftgate/gpt-6.3-astra");
+    assert_eq!(roles["executors"][0], "liftgate/gpt-6.3-astra");
     assert!(roles["executors"].as_array().unwrap().contains(&json!("claude-sonnet-5-5")));
 
     let mut cat = json!({"models": {}});
@@ -550,7 +550,7 @@ async fn cloud_code_proxy_injects_and_falls_back() {
     ts.state.cloud_code.set_overrides(&up, &up);
     let c = reqwest::Client::new();
     let v: Value = c.post(format!("{}/v1internal:fetchAvailableModels", ts.base)).header("authorization", "Bearer g").body("{}").send().await.unwrap().json().await.unwrap();
-    assert!(v["models"].as_object().unwrap().keys().any(|k| k.starts_with("moonagy/gpt-6.3-astra")), "{v}");
+    assert!(v["models"].as_object().unwrap().keys().any(|k| k.starts_with("liftgate/gpt-6.3-astra")), "{v}");
     let synthetic = crate::protocol::encode_thought_signature("raw");
     let body = json!({"request": {"contents": [{"parts": [{"text": "x", "thoughtSignature": synthetic}]}]}});
     let txt = c.post(format!("{}/v1internal:streamGenerateContent?alt=sse", ts.base)).header("content-type", "application/json").json(&body).send().await.unwrap().text().await.unwrap();
@@ -1072,7 +1072,7 @@ async fn pool_401_fails_over_after_one_refresh() {
     let ts = codex_server_with_issuer(&backend, pool_accounts(), &issuer).await;
     let r = generate(&ts).await;
     assert_eq!(r.status(), 200);
-    assert_eq!(r.headers()["x-moonagy-account"], "p2");
+    assert_eq!(r.headers()["x-liftgate-account"], "p2");
     // p1 initial + p1 refreshed retry + p2.
     assert_eq!(*cap.auths.lock(), vec!["at_p1".to_string(), "at_fresh_1".to_string(), "at_p2".to_string()]);
 }
@@ -1086,7 +1086,7 @@ async fn pool_round_robin_spreads_requests() {
     for _ in 0..4 {
         let r = generate(&ts).await;
         assert_eq!(r.status(), 200);
-        *seen.entry(r.headers()["x-moonagy-account"].to_str().unwrap().to_string()).or_default() += 1;
+        *seen.entry(r.headers()["x-liftgate-account"].to_str().unwrap().to_string()).or_default() += 1;
     }
     assert_eq!((seen["p1"], seen["p2"]), (2, 2), "{seen:?}");
 }

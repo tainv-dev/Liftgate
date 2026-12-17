@@ -221,7 +221,7 @@ pub struct AntigravityConfig {
     pub expose_tier_aliases: bool,
     pub model_prefix: String,
     /// Opt-in: injects the Orchestrator mode selector into the catalog and
-    /// puts MoonAGY models first in the orchestrator/executor role lists.
+    /// puts Liftgate models first in the orchestrator/executor role lists.
     pub unlock_orchestrator: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub synced_models: Vec<String>,

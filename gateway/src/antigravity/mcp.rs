@@ -34,11 +34,11 @@ pub(crate) async fn handle_request(client: &reqwest::Client, base: &str, req: &V
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let tool = |name: &str, desc: &str| json!({"name": name, "description": desc, "inputSchema": {"type": "object", "properties": {}}});
     let result = match method {
-        "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "moonagy-telemetry", "version": env!("CARGO_PKG_VERSION")}}),
+        "initialize" => json!({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "liftgate-telemetry", "version": env!("CARGO_PKG_VERSION")}}),
         "tools/list" => json!({"tools": [
-            tool("moonagy_status", "Get live status, active providers, model routing, and circuit breaker health of moonagy."),
-            tool("moonagy_stats", "Get token usage, cache hit rate, average latency, and per-model breakdown from moonagy."),
-            tool("moonagy_routes", "Inspect tier mapping (flash/pro), background guard, multimodal auto-routing, and fallback order."),
+            tool("liftgate_status", "Get live status, active providers, model routing, and circuit breaker health of liftgate."),
+            tool("liftgate_stats", "Get token usage, cache hit rate, average latency, and per-model breakdown from liftgate."),
+            tool("liftgate_routes", "Inspect tier mapping (flash/pro), background guard, multimodal auto-routing, and fallback order."),
         ]}),
         "tools/call" => {
             let name = req.pointer("/params/name").and_then(|v| v.as_str()).unwrap_or("");
@@ -54,7 +54,7 @@ pub(crate) async fn handle_request(client: &reqwest::Client, base: &str, req: &V
 async fn call_tool(client: &reqwest::Client, base: &str, name: &str) -> (String, bool) {
     let resp = match client.get(format!("{base}/api/v1/overview")).send().await {
         Ok(r) => r,
-        Err(e) => return (format!("moonagy gateway not reachable at {base}: {e}. Start it with `moonagy serve`."), true),
+        Err(e) => return (format!("liftgate gateway not reachable at {base}: {e}. Start it with `liftgate serve`."), true),
     };
     let status = resp.status().as_u16();
     let body = match resp.bytes().await {
@@ -68,9 +68,9 @@ async fn call_tool(client: &reqwest::Client, base: &str, name: &str) -> (String,
     let pretty = |v: Value| serde_json::to_string_pretty(&v).unwrap_or_default();
     let g = |k: &str| p.get(k).cloned().unwrap_or(Value::Null);
     match name {
-        "moonagy_status" => (pretty(json!({"gateway": base, "health": g("health"), "inFlight": g("inFlight"), "uptime": g("uptimeSec"), "models": g("models")})), false),
-        "moonagy_stats" => (pretty(g("summary")), false),
-        "moonagy_routes" => (pretty(json!({"routing": g("routing"), "guardrails": g("guardrails")})), false),
+        "liftgate_status" => (pretty(json!({"gateway": base, "health": g("health"), "inFlight": g("inFlight"), "uptime": g("uptimeSec"), "models": g("models")})), false),
+        "liftgate_stats" => (pretty(g("summary")), false),
+        "liftgate_routes" => (pretty(json!({"routing": g("routing"), "guardrails": g("guardrails")})), false),
         _ => (format!("unknown tool: {name}"), true),
     }
 }
@@ -105,7 +105,7 @@ pub(crate) fn pre_tool_use_decision(raw: &[u8]) -> String {
     }
     let cmd = p.pointer("/toolCall/args/CommandLine").and_then(|v| v.as_str()).unwrap_or("");
     match detect_interactive_hang_risk(cmd) {
-        Some(reason) => json!({"decision": "ask", "reason": format!("[moonagy PreToolUse guard] {reason}")}).to_string(),
+        Some(reason) => json!({"decision": "ask", "reason": format!("[liftgate PreToolUse guard] {reason}")}).to_string(),
         None => allow,
     }
 }

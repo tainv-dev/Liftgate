@@ -16,11 +16,11 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, asset: moonagy-linux-amd64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, asset: moonagy-linux-arm64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, asset: moonagy-darwin-arm64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, asset: moonagy-darwin-amd64 }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: moonagy-windows-amd64.exe }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, asset: liftgate-linux-amd64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, asset: liftgate-linux-arm64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, asset: liftgate-darwin-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: liftgate-darwin-amd64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: liftgate-windows-amd64.exe }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -44,7 +44,7 @@ jobs:
       - name: Stage
         run: |
           mkdir -p ../dist
-          src="target/${{ matrix.target }}/release/moonagy"
+          src="target/${{ matrix.target }}/release/liftgate"
           [[ -f "$src.exe" ]] && src="$src.exe"
           cp "$src" "../dist/${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
@@ -65,11 +65,11 @@ jobs:
           merge-multiple: true
       - name: Checksums
         working-directory: dist
-        run: sha256sum moonagy-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum liftgate-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/moonagy-*
+            dist/liftgate-*
             dist/SHA256SUMS.txt

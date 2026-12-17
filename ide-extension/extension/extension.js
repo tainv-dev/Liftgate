@@ -14,7 +14,7 @@ const GATEWAY_HOST = '127.0.0.1';
 const GATEWAY_PORT = 24180;
 const GATEWAY = `http://${GATEWAY_HOST}:${GATEWAY_PORT}`;
 const LOCAL_APPDATA = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-const BIN_PATH = path.join(LOCAL_APPDATA, 'moonagy', 'bin', 'moonagy.exe');
+const BIN_PATH = path.join(LOCAL_APPDATA, 'liftgate', 'bin', 'liftgate.exe');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -180,13 +180,13 @@ async function getDoctorSummary() {
   } catch {
     return {
       binExists: true,
-      error: res.error || res.stderr || 'Failed to parse moonagy doctor --json output',
+      error: res.error || res.stderr || 'Failed to parse liftgate doctor --json output',
     };
   }
 }
 
 // Routing goes through the IDE's own settings ("jetski.cloudCodeUrl", written
-// by `moonagy sync-antigravity`); nothing is set in the global environment.
+// by `liftgate sync-antigravity`); nothing is set in the global environment.
 const CLOUD_CODE_SETTING = 'jetski.cloudCodeUrl';
 
 function readCloudCodeUrl() {
@@ -201,7 +201,7 @@ function getRoutingState() {
 }
 
 // Older versions wrote these to the User environment for every program; remove
-// them, but only while they still hold the values MoonAGY wrote.
+// them, but only while they still hold the values Liftgate wrote.
 async function clearLegacyWindowsEnv() {
   if (process.platform !== 'win32') return;
   const script = `
@@ -209,7 +209,7 @@ async function clearLegacyWindowsEnv() {
       $v = [Environment]::GetEnvironmentVariable($k, 'User')
       if ($v -and $v -match '^http://(127\\.0\\.0\\.1|localhost):\\d+/?$') { [Environment]::SetEnvironmentVariable($k, $null, 'User') }
     }
-    if ([Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User') -eq 'moonagy-local') {
+    if ([Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User') -in @('moonagy-local','liftgate-local')) {
       [Environment]::SetEnvironmentVariable('GEMINI_API_KEY', $null, 'User')
     }
   `;
@@ -231,11 +231,11 @@ async function startGateway() {
     const probe = await fetchOverview(1000);
     if (probe.online) return { ok: true, started: true };
   }
-  throw new Error('Started moonagy serve, but gateway did not respond within 5s');
+  throw new Error('Started liftgate serve, but gateway did not respond within 5s');
 }
 
 async function stopGateway() {
-  await runExec('taskkill.exe', ['/IM', 'moonagy.exe', '/F'], 8000);
+  await runExec('taskkill.exe', ['/IM', 'liftgate.exe', '/F'], 8000);
   await sleep(300);
   const probe = await fetchOverview(1000);
   return { ok: !probe.online };
@@ -402,7 +402,7 @@ async function testModel(providerId, modelId) {
 }
 
 async function getState(context) {
-  const autoEnabled = context ? context.globalState.get('moonagy.autoEnabled', true) : true;
+  const autoEnabled = context ? context.globalState.get('liftgate.autoEnabled', true) : true;
   const [overview, doctor, env, providers, chatgpt, chatgptUsage] = await Promise.all([
     fetchOverview(2500),
     getDoctorSummary(),
@@ -433,7 +433,7 @@ let ensurePromise = null;
 async function ensureReady(context, force = false) {
   if (ensurePromise) return ensurePromise;
   ensurePromise = (async () => {
-    const autoEnabled = context ? context.globalState.get('moonagy.autoEnabled', true) : true;
+    const autoEnabled = context ? context.globalState.get('liftgate.autoEnabled', true) : true;
     if (!force && !autoEnabled) return;
 
     await clearLegacyWindowsEnv().catch(() => {});
@@ -480,7 +480,7 @@ async function ensureReady(context, force = false) {
   return ensurePromise;
 }
 
-class MoonAgyViewProvider {
+class LiftgateViewProvider {
   constructor(statusBarItem, context) {
     this.view = null;
     this.statusBarItem = statusBarItem;
@@ -493,8 +493,8 @@ class MoonAgyViewProvider {
     if (!this.statusBarItem) return;
     const online = Boolean(state && state.overview && state.overview.online);
     const liveCount = state && state.overview && Array.isArray(state.overview.liveModels) ? state.overview.liveModels.length : 0;
-    this.statusBarItem.text = online ? `$(server) MoonAGY: ON (${liveCount})` : '$(circle-slash) MoonAGY: OFF';
-    this.statusBarItem.tooltip = 'Click to open MoonAGY';
+    this.statusBarItem.text = online ? `$(server) Liftgate: ON (${liveCount})` : '$(circle-slash) Liftgate: OFF';
+    this.statusBarItem.tooltip = 'Click to open Liftgate';
   }
 
   async pushState(toast = null, isErr = false, isAuto = false) {
@@ -548,16 +548,16 @@ class MoonAgyViewProvider {
           case 'toggleMaster': {
             const enabled = Boolean(msg.enabled);
             if (this.context) {
-              await this.context.globalState.update('moonagy.autoEnabled', enabled);
+              await this.context.globalState.update('liftgate.autoEnabled', enabled);
             }
             if (enabled) {
               await ensureReady(this.context, true);
-              await this.pushState('MoonAGY enabled! Gateway & routing are active.');
+              await this.pushState('Liftgate enabled! Gateway & routing are active.');
             } else {
               // Restore the IDE's default routing before the gateway goes away.
               if (fs.existsSync(BIN_PATH)) await runExec(BIN_PATH, ['sync-antigravity', '--remove'], 12000);
               await stopGateway();
-              await this.pushState('MoonAGY disabled. Default routing restored.');
+              await this.pushState('Liftgate disabled. Default routing restored.');
             }
             break;
           }
@@ -568,7 +568,7 @@ class MoonAgyViewProvider {
           case 'gatewayRestart':
             await ensureReady(this.context, true);
             await restartGateway();
-            await this.pushState('MoonAGY Gateway restarted!');
+            await this.pushState('Liftgate Gateway restarted!');
             break;
           case 'toggleModel':
             await toggleModel(msg.providerId, msg.modelId, msg.enabled);
@@ -590,7 +590,7 @@ class MoonAgyViewProvider {
             if (!accountId) throw new Error('Missing ChatGPT account ID');
             const action = { chatgptToggle: 'toggle', chatgptActivate: 'activate', chatgptRemove: 'remove' }[msg.type];
             if (action === 'remove') {
-              const confirm = await vscode.window.showWarningMessage('Remove this ChatGPT account from MoonAGY?', { modal: true }, 'Remove');
+              const confirm = await vscode.window.showWarningMessage('Remove this ChatGPT account from Liftgate?', { modal: true }, 'Remove');
               if (confirm !== 'Remove') { await this.pushState(); break; }
             }
             await chatgptRequest(action, action === 'toggle' ? { accountId, enabled: msg.enabled === true } : { accountId });
@@ -642,9 +642,9 @@ class MoonAgyViewProvider {
             }
             const r = await runExec(
               BIN_PATH,
-              ['add-provider', '--preset', preset, '--api-key-env', 'MOONAGY_TMP_KEY', '--model', model, '--sync', '--json'],
+              ['add-provider', '--preset', preset, '--api-key-env', 'LIFTGATE_TMP_KEY', '--model', model, '--sync', '--json'],
               20000,
-              { MOONAGY_TMP_KEY: apiKey },
+              { LIFTGATE_TMP_KEY: apiKey },
             );
             if (!r.ok) throw new Error(r.stderr || r.error || 'Failed to add provider');
             await restartGateway();
@@ -802,7 +802,7 @@ function getHtml() {
     </div>
     <div style="display:flex;align-items:center;gap:6px">
       <span id="gwBadge" class="badge">...</span>
-      <label class="switch" title="Turn MoonAGY ON/OFF (auto-manages Gateway, Windows Env & Sync)">
+      <label class="switch" title="Turn Liftgate ON/OFF (auto-manages Gateway, Windows Env & Sync)">
         <input id="masterSwitch" type="checkbox" checked />
         <span class="slider"></span>
       </label>
@@ -935,7 +935,7 @@ document.querySelectorAll('.tab').forEach((btn) => {
 
 document.getElementById('masterSwitch').addEventListener('change', (e) => {
   const enabled = Boolean(e.target.checked);
-  send('toggleMaster', { enabled }, enabled ? 'Enabling MoonAGY...' : 'Disabling MoonAGY...');
+  send('toggleMaster', { enabled }, enabled ? 'Enabling Liftgate...' : 'Disabling Liftgate...');
 });
 document.getElementById('btnRestart').addEventListener('click', () => send('gatewayRestart', {}, 'Restarting Gateway...'));
 document.getElementById('btnChatgptLogin').addEventListener('click', () => send('chatgptLogin', {}, 'Opening ChatGPT sign-in...'));
@@ -981,10 +981,10 @@ function render(state) {
   const syncedKeys = Array.isArray(doc.syncedKeys) ? doc.syncedKeys : [];
   const alerts = [];
   if (!autoEnabled) {
-    alerts.push('<div class="banner">MoonAGY is OFF. Turn on the switch above to auto-start Gateway and routing.</div>');
+    alerts.push('<div class="banner">Liftgate is OFF. Turn on the switch above to auto-start Gateway and routing.</div>');
   } else {
     if (env.envEnabled && !state.processEnvReady) {
-      alerts.push('<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span>MoonAGY routing is saved in the IDE settings. Restart Antigravity once to apply.</span><button type="button" id="btnRelaunchIde" class="btn primary" style="flex-shrink:0">Restart</button></div>');
+      alerts.push('<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span>Liftgate routing is saved in the IDE settings. Restart Antigravity once to apply.</span><button type="button" id="btnRelaunchIde" class="btn primary" style="flex-shrink:0">Restart</button></div>');
     }
     if (!ov.online) {
       alerts.push('<div class="banner err">Gateway is offline. Starting automatically...</div>');
@@ -1118,11 +1118,11 @@ send('loadState', {}, 'Loading...');
 
 function activate(context) {
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBarItem.command = 'moonagy.open';
-  statusBarItem.text = '$(server) MoonAGY';
+  statusBarItem.command = 'liftgate.open';
+  statusBarItem.text = '$(server) Liftgate';
   statusBarItem.show();
 
-  const provider = new MoonAgyViewProvider(statusBarItem, context);
+  const provider = new LiftgateViewProvider(statusBarItem, context);
 
   const statusTimer = setInterval(() => {
     getState(context).then((s) => provider.updateStatusBar(s)).catch(() => {});
@@ -1131,18 +1131,18 @@ function activate(context) {
   context.subscriptions.push(
     statusBarItem,
     { dispose: () => clearInterval(statusTimer) },
-    vscode.window.registerWebviewViewProvider('moonagyView', provider),
-    vscode.commands.registerCommand('moonagy.open', () => {
-      vscode.commands.executeCommand('moonagyView.focus');
+    vscode.window.registerWebviewViewProvider('liftgateView', provider),
+    vscode.commands.registerCommand('liftgate.open', () => {
+      vscode.commands.executeCommand('liftgateView.focus');
     }),
-    vscode.commands.registerCommand('moonagy.restartGateway', async () => {
+    vscode.commands.registerCommand('liftgate.restartGateway', async () => {
       try {
         await ensureReady(context, true);
         await restartGateway();
-        await provider.pushState('MoonAGY Gateway restarted!');
-        vscode.window.showInformationMessage('MoonAGY: Gateway restarted.');
+        await provider.pushState('Liftgate Gateway restarted!');
+        vscode.window.showInformationMessage('Liftgate: Gateway restarted.');
       } catch (err) {
-        vscode.window.showErrorMessage(`MoonAGY: ${err && err.message ? err.message : String(err)}`);
+        vscode.window.showErrorMessage(`Liftgate: ${err && err.message ? err.message : String(err)}`);
       }
     }),
   );

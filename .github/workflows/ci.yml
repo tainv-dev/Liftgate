@@ -45,7 +45,7 @@ jobs:
           node-version: "22"
       - name: JS syntax
         run: |
-          node --check gateway/plugin/sidecars/moonagy_studio/main.mjs
+          node --check gateway/plugin/sidecars/liftgate_studio/main.mjs
           node --check ide-extension/extension/extension.js
       - name: Shell syntax
         run: |

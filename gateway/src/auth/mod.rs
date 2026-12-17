@@ -265,7 +265,7 @@ fn not_found(id: &str) -> anyhow::Error {
     anyhow!("ChatGPT account {id:?} not found")
 }
 
-const NO_ACCOUNT: &str = "no connected ChatGPT account found; sign in from MoonAGY Studio or `moonagy chatgpt login`";
+const NO_ACCOUNT: &str = "no connected ChatGPT account found; sign in from Liftgate Studio or `liftgate chatgpt login`";
 
 impl SiwcManager {
     pub fn new(storage_path: PathBuf) -> Self {
