@@ -55,6 +55,19 @@ pub struct HostEnv {
     pub zdotdir: Option<PathBuf>,
     pub windows: bool,
     pub macos: bool,
+    /// Where the Windows User-scope environment lives (the real registry, or
+    /// a JSON file in tests).
+    pub user_env: UserEnv,
+}
+
+/// The per-user environment that programs started from Explorer inherit.
+#[derive(Debug, Clone)]
+pub enum UserEnv {
+    /// HKCU\Environment, written so Explorer picks the change up at once.
+    Real,
+    /// A JSON object of name → value, for tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    File(PathBuf),
 }
 
 impl HostEnv {
@@ -69,6 +82,7 @@ impl HostEnv {
             zdotdir: var("ZDOTDIR"),
             windows: cfg!(windows),
             macos: cfg!(target_os = "macos"),
+            user_env: UserEnv::Real,
         })
     }
 

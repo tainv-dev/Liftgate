@@ -52,7 +52,7 @@ Antigravity ships as three separate products; `apply_sync` enables all detected 
 
 | Surface | Mechanism | Files touched |
 |---|---|---|
-| **Desktop App 2.0** | Fail-safe shell env hook injects `CLOUD_CODE_URL` / `GOOGLE_GEMINI_BASE_URL` / `AICODE_ENDPOINT_URL` only when `ANTIGRAVITY_RESOLVING_ENVIRONMENT=1` and `/healthz` responds; scrubs them in child terminals | `env.sh` + login/interactive RC marker block; on Windows a `launch-antigravity.cmd` launcher that sets the variables for that process only (`envhook.rs`) |
+| **Desktop App 2.0** | Fail-safe shell env hook injects `CLOUD_CODE_URL` / `GOOGLE_GEMINI_BASE_URL` / `AICODE_ENDPOINT_URL` only when `ANTIGRAVITY_RESOLVING_ENVIRONMENT=1` and `/healthz` responds; scrubs them in child terminals | `env.sh` + login/interactive RC marker block; on Windows the same variables in the User environment (never overwriting the user's own values), plus a `launch-antigravity.cmd` launcher (`envhook.rs`) |
 | **CLI (`agy`)** | `customModelsConfig.customModels` entries with `gemini-api://http://127.0.0.1:<port>/models/<id>` names | `~/.gemini/antigravity-cli/settings.json` (`antigravity/mod.rs`) |
 | **Antigravity IDE** (VS Code-based editor) | Two documented user settings merged into the IDE `settings.json`: `jetski.cloudCodeUrl` → gateway (catalog + executor roles flow through the same CloudCode injection as App 2.0), and `codeiumDev.languageServerEnv` → `GEMINI_API_KEY=liftgate-local` + `GOOGLE_GEMINI_BASE_URL` so the IDE language server's `gemini-api://` client reaches the gateway | `~/.config/Antigravity IDE/User/settings.json` (Linux), `%APPDATA%\Antigravity IDE\User\settings.json` (Windows), `~/Library/Application Support/Antigravity IDE/User/settings.json` (macOS) (`ide.rs`) |
 

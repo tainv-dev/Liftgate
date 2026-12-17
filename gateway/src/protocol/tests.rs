@@ -570,8 +570,13 @@ fn collect_responses_sse_variants() {
 #[test]
 fn responses_effort_mapping_passes_new_levels() {
     let astra: Vec<String> = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(map_responses_effort("ultra", &astra), "ultra");
-    assert_eq!(map_responses_effort("persistent", &astra), "persistent");
+    assert_eq!(map_responses_effort("max", &astra), "max");
+    assert_eq!(map_responses_effort("XHigh", &astra), "xhigh");
+    // Client modes the backend lists but rejects as an effort.
+    assert_eq!(map_responses_effort("ultra", &astra), "max");
+    assert_eq!(map_responses_effort("persistent", &astra), "max");
+    let older: Vec<String> = ["low", "medium", "high", "xhigh"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(map_responses_effort("ultra", &older), "xhigh");
     assert_eq!(map_responses_effort("max", &[]), "xhigh");
     assert_eq!(map_responses_effort("minimal", &[]), "minimal");
     assert_eq!(map_responses_effort("weird", &[]), "high");

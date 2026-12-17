@@ -1,14 +1,20 @@
-//! Desktop App 2.0 integration: env.sh (sourced from shell RCs) or a Windows
-//! launcher. Variables are injected ONLY while Antigravity resolves its
-//! environment and the gateway is healthy, and scrubbed again in child
-//! terminals, so user scripts never hit the local proxy by accident. Nothing
-//! is written to the global (User-scope) environment.
+//! Desktop App 2.0 integration.
+//!
+//! - macOS / Linux: env.sh, sourced from shell RCs. Variables are injected
+//!   only while Antigravity resolves its environment and the gateway is
+//!   healthy, and scrubbed again in child terminals.
+//! - Windows: the routing variables go into the User environment, so
+//!   Antigravity started any way (taskbar, desktop, Start Menu) goes through
+//!   Liftgate, as MoonAGY did. A value the user set themselves (anything but a
+//!   loopback URL or Liftgate's placeholder key) is never overwritten or
+//!   removed. `launch-antigravity.cmd` is still written for manual use.
 
-use super::{HostEnv, write_backup_once};
+use super::{HostEnv, UserEnv, write_backup_once};
 use crate::config::{self, Config};
 use crate::fsutil;
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub(crate) const MARKER_BEGIN: &str = "# >>> liftgate (Antigravity Desktop App integration) >>>";
@@ -91,7 +97,9 @@ pub(crate) fn status(env: &HostEnv) -> DesktopHookStatus {
     let env_path = env_script_path(env);
     let env_file = env_path.display().to_string();
     if env.windows {
-        return DesktopHookStatus { installed: env_path.exists(), rc_file: env_file.clone(), env_file };
+        // The routing itself lives in the User environment; env_file is the
+        // launcher kept for starting Antigravity by hand.
+        return DesktopHookStatus { installed: env_path.exists(), rc_file: "User environment (HKCU\\Environment)".into(), env_file };
     }
     let targets = detect_shell_rc_files(env);
     let mut rc = targets.first().map(|p| p.display().to_string()).unwrap_or_default();
@@ -239,7 +247,129 @@ fn write_preserve(path: &Path, data: &[u8], default_mode: u32) -> Result<()> {
     Ok(())
 }
 
-/// Writes env.sh (or the Windows launcher) and hooks the shell RC files.
+/// Variables Antigravity App reads to find its Cloud Code and Gemini endpoints.
+const ROUTING_VARS: [&str; 3] = ["CLOUD_CODE_URL", "GOOGLE_GEMINI_BASE_URL", "AICODE_ENDPOINT_URL"];
+const API_KEY_VAR: &str = "GEMINI_API_KEY";
+const PLACEHOLDER_KEY: &str = "liftgate-local";
+const LEGACY_PLACEHOLDER_KEY: &str = "moonagy-local";
+
+fn is_loopback_url(v: &str) -> bool {
+    let v = v.trim().trim_end_matches('/');
+    ["http://127.0.0.1:", "http://localhost:"].iter().any(|p| v.strip_prefix(p).is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())))
+}
+
+/// What to change in the User environment so programs route through `base`
+/// (or, with `None`, stop doing so). Values the user set are left alone.
+pub(crate) fn user_env_changes(current: &BTreeMap<String, String>, base: Option<&str>) -> Vec<(String, Option<String>)> {
+    let get = |k: &str| current.get(k).map(|v| v.trim()).unwrap_or("");
+    let mut out = Vec::new();
+    for k in ROUTING_VARS {
+        let cur = get(k);
+        match base {
+            Some(b) if cur.trim_end_matches('/') != b && (cur.is_empty() || is_loopback_url(cur)) => out.push((k.to_string(), Some(b.to_string()))),
+            None if is_loopback_url(cur) => out.push((k.to_string(), None)),
+            _ => {}
+        }
+    }
+    let key = get(API_KEY_VAR);
+    match base {
+        Some(_) if key.is_empty() || key == LEGACY_PLACEHOLDER_KEY => out.push((API_KEY_VAR.to_string(), Some(PLACEHOLDER_KEY.to_string()))),
+        None if key == PLACEHOLDER_KEY || key == LEGACY_PLACEHOLDER_KEY => out.push((API_KEY_VAR.to_string(), None)),
+        _ => {}
+    }
+    out
+}
+
+fn powershell(script: &str) -> Result<String> {
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().context("run powershell.exe")?;
+    if !out.status.success() {
+        bail!("powershell.exe failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+pub(crate) fn read_user_env(env: &HostEnv) -> Result<BTreeMap<String, String>> {
+    let keys: Vec<&str> = ROUTING_VARS.iter().copied().chain([API_KEY_VAR]).collect();
+    let raw = match &env.user_env {
+        UserEnv::File(p) => match std::fs::read_to_string(p) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(e) => return Err(e.into()),
+        },
+        UserEnv::Real if cfg!(windows) => {
+            let list = keys.iter().map(|k| ps_quote(k)).collect::<Vec<_>>().join(",");
+            powershell(&format!("$o=[ordered]@{{}}; foreach($k in @({list})){{ $v=[Environment]::GetEnvironmentVariable($k,'User'); if($v){{ $o[$k]=$v }} }}; $o | ConvertTo-Json -Compress"))?
+        }
+        UserEnv::Real => return Ok(BTreeMap::new()),
+    };
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let all: BTreeMap<String, String> = serde_json::from_str(raw).context("parse User environment")?;
+    Ok(all.into_iter().filter(|(k, _)| keys.contains(&k.as_str())).collect())
+}
+
+fn write_user_env(env: &HostEnv, changes: &[(String, Option<String>)]) -> Result<()> {
+    if changes.is_empty() {
+        return Ok(());
+    }
+    match &env.user_env {
+        UserEnv::File(p) => {
+            let mut all: BTreeMap<String, String> = match std::fs::read_to_string(p) {
+                Ok(s) if !s.trim().is_empty() => serde_json::from_str(&s)?,
+                _ => BTreeMap::new(),
+            };
+            for (k, v) in changes {
+                match v {
+                    Some(v) => all.insert(k.clone(), v.clone()),
+                    None => all.remove(k),
+                };
+            }
+            std::fs::write(p, serde_json::to_vec_pretty(&all)?)?;
+        }
+        UserEnv::Real if cfg!(windows) => {
+            // SetEnvironmentVariable(..., 'User') also broadcasts
+            // WM_SETTINGCHANGE, so Explorer hands the new values to programs
+            // started afterwards.
+            let script = changes
+                .iter()
+                .map(|(k, v)| format!("[Environment]::SetEnvironmentVariable({}, {}, 'User')", ps_quote(k), v.as_deref().map(ps_quote).unwrap_or_else(|| "$null".into())))
+                .collect::<Vec<_>>()
+                .join("; ");
+            powershell(&script)?;
+        }
+        UserEnv::Real => {}
+    }
+    Ok(())
+}
+
+/// Points the User environment at the gateway (Windows).
+fn apply_user_env(env: &HostEnv, base: &str) -> Result<()> {
+    let current = read_user_env(env)?;
+    write_user_env(env, &user_env_changes(&current, Some(base)))
+}
+
+/// Removes the routing variables Liftgate set (Windows).
+fn remove_user_env(env: &HostEnv) -> Result<()> {
+    let current = read_user_env(env)?;
+    write_user_env(env, &user_env_changes(&current, None))
+}
+
+/// Writes env.sh (or the Windows launcher and User environment) and hooks the
+/// shell RC files.
 pub fn install_desktop_hook(cfg: &Config, env: &HostEnv) -> Result<DesktopHookStatus> {
     let env_path = env_script_path(env);
     fsutil::ensure_safe_dir(&env.config_dir)?;
@@ -247,6 +377,7 @@ pub fn install_desktop_hook(cfg: &Config, env: &HostEnv) -> Result<DesktopHookSt
     let base = format!("http://127.0.0.1:{port}");
     if env.windows {
         write_preserve(&env_path, windows_launcher(&base).as_bytes(), 0o644)?;
+        apply_user_env(env, &base).context("set the Antigravity routing variables in the User environment")?;
         return Ok(status(env));
     }
     write_preserve(&env_path, posix_script(&base).as_bytes(), 0o600)?;
@@ -265,6 +396,9 @@ pub fn install_desktop_hook(cfg: &Config, env: &HostEnv) -> Result<DesktopHookSt
 /// Removes the marker blocks, the fish hook and env.sh / the launcher.
 pub fn remove_desktop_hook(env: &HostEnv) -> Result<DesktopHookStatus> {
     let _ = std::fs::remove_file(env_script_path(env));
+    if env.windows {
+        remove_user_env(env).context("remove the Antigravity routing variables from the User environment")?;
+    }
     if !env.windows {
         for rc in remove_candidate_paths(env) {
             if rc.file_name().is_some_and(|n| n == FISH_HOOK || n == LEGACY_FISH_HOOK) {

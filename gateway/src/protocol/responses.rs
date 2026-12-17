@@ -471,12 +471,20 @@ fn sanitize_responses_input(items: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
-/// Maps a Gemini/Antigravity effort onto the Responses scale. When the model
-/// advertises its own levels (e.g. GPT-6.3-Astra: ultra, persistent), those
-/// are passed through so new levels work without a code change.
+/// Maps a Gemini/Antigravity effort onto the Responses scale. Levels the
+/// model advertises are passed through so new levels work without a code
+/// change, except the client modes "ultra" and "persistent".
 pub fn map_responses_effort(effort: &str, supported: &[String]) -> String {
     let e = effort.trim().to_lowercase();
-    if supported.iter().any(|s| s.eq_ignore_ascii_case(&e)) {
+    let has = |x: &str| supported.iter().any(|s| s.eq_ignore_ascii_case(x));
+    // "ultra" (max reasoning plus Codex's task delegation) and "persistent"
+    // (Codex's long-running mode) are client modes the ChatGPT backend lists
+    // but rejects as reasoning.effort (400 invalid_value): send the deepest
+    // real effort instead.
+    if e == "ultra" || e == "persistent" {
+        return if has("max") { "max" } else { "xhigh" }.into();
+    }
+    if has(&e) {
         return e;
     }
     match e.as_str() {
@@ -484,7 +492,7 @@ pub fn map_responses_effort(effort: &str, supported: &[String]) -> String {
         "minimal" => "minimal",
         "low" => "low",
         "medium" => "medium",
-        "xhigh" | "max" | "ultra" | "persistent" => "xhigh",
+        "xhigh" | "max" => "xhigh",
         _ => "high",
     }
     .into()

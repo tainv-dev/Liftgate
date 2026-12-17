@@ -24,7 +24,7 @@ if (Test-Path $IdeCli) {
 Remove-Item -Force (Join-Path $StartMenu "Antigravity (Liftgate).lnk"), (Join-Path $StartMenu "Liftgate Gateway.lnk"), (Join-Path $StartMenu "Antigravity (MoonAGY).lnk"), (Join-Path $StartMenu "MoonAGY Gateway.lnk")
 Remove-Item -Recurse -Force (Join-Path $env:LOCALAPPDATA "liftgate")
 
-# Variables written globally by older versions: remove only Liftgate's values.
+# Routing variables (also removed by `liftgate uninstall`): remove only Liftgate's values.
 foreach ($k in @("CLOUD_CODE_URL", "GOOGLE_GEMINI_BASE_URL", "AICODE_ENDPOINT_URL")) {
     $v = [Environment]::GetEnvironmentVariable($k, "User")
     if ($v -and $v -match '^http://(127\.0\.0\.1|localhost):\d+/?$') {

@@ -343,10 +343,10 @@ const MEDIUM: LevelSpec = LevelSpec { suffix: "medium", display: "Medium", num: 
 const HIGH: LevelSpec = LevelSpec { suffix: "high", display: "High", num: 3 };
 const XHIGH: LevelSpec = LevelSpec { suffix: "xhigh", display: "Extra", num: 4 };
 // Antigravity only knows thinkingLevel 1-4; the effort itself travels in the
-// "@suffix" of modelUrl, so levels above xhigh reuse 4. "persistent" is not
-// offered in the picker (open-ended runs); it still works when configured.
+// "@suffix" of modelUrl, so levels above xhigh reuse 4. ChatGPT's "ultra" and
+// "persistent" are Codex client modes sent upstream as "max", so they get no
+// picker entry of their own (it would repeat Max and use up a catalog slot).
 const MAX: LevelSpec = LevelSpec { suffix: "max", display: "Max", num: 4 };
-const ULTRA: LevelSpec = LevelSpec { suffix: "ultra", display: "Ultra", num: 4 };
 
 fn pick_display_levels(m: &ModelConfig) -> Vec<LevelSpec> {
     if !m.reasoning || m.thinking.mode.eq_ignore_ascii_case("off") {
@@ -356,7 +356,7 @@ fn pick_display_levels(m: &ModelConfig) -> Vec<LevelSpec> {
         return vec![LOW, HIGH];
     }
     let supported: HashSet<String> = m.thinking.efforts.iter().map(|e| e.trim().to_lowercase()).collect();
-    let out: Vec<LevelSpec> = [LOW, MEDIUM, HIGH, XHIGH, MAX, ULTRA].into_iter().filter(|s| supported.contains(s.suffix)).collect();
+    let out: Vec<LevelSpec> = [LOW, MEDIUM, HIGH, XHIGH, MAX].into_iter().filter(|s| supported.contains(s.suffix)).collect();
     if out.is_empty() { vec![HIGH] } else { out }
 }
 
@@ -426,6 +426,50 @@ pub(crate) fn build_catalog_entry(slot: &str, p: &ProviderConfig, m: &ModelConfi
     std::mem::take(obj)
 }
 
+/// Catalog slots Antigravity accepts for extra models: MODEL_PLACEHOLDER_M334..M365.
+const FIRST_SLOT: u32 = 334;
+const LAST_SLOT: u32 = 365;
+const ORCHESTRATOR_KEY: &str = "gemini-pro-orchestrator";
+
+/// Splits `budget` catalog slots between models that each want `wants[i]`
+/// (at least 1). Every model gets one slot before any model gets a second,
+/// then extra thinking levels are handed out round-robin, so a long model list
+/// loses levels evenly instead of dropping the models at the end.
+pub(crate) fn share_slots(wants: &[usize], budget: usize) -> Vec<usize> {
+    let mut out = vec![0; wants.len()];
+    let mut left = budget;
+    loop {
+        let mut gave = false;
+        for (got, &want) in out.iter_mut().zip(wants) {
+            if left == 0 {
+                return out;
+            }
+            if *got < want.max(1) {
+                *got += 1;
+                left -= 1;
+                gave = true;
+            }
+        }
+        if !gave {
+            return out;
+        }
+    }
+}
+
+/// Keeps `n` of `levels`: the preferred one and those closest to it, in their
+/// original order.
+fn keep_levels_near(levels: Vec<LevelSpec>, preferred: &str, n: usize) -> Vec<LevelSpec> {
+    if levels.len() <= n {
+        return levels;
+    }
+    let center = levels.iter().position(|l| l.suffix == preferred).unwrap_or(0) as isize;
+    let mut idx: Vec<usize> = (0..levels.len()).collect();
+    idx.sort_by_key(|&i| ((i as isize - center).abs(), i));
+    let mut keep: Vec<usize> = idx.into_iter().take(n).collect();
+    keep.sort_unstable();
+    levels.into_iter().enumerate().filter(|(i, _)| keep.contains(i)).map(|(_, l)| l).collect()
+}
+
 fn first_orchestrator_model(cfg: &Config) -> Option<&ModelConfig> {
     cfg.providers.iter().filter(|p| p.enabled).flat_map(|p| p.models.iter()).find(|m| m.enabled && m.allows_role("orchestrator"))
 }
@@ -436,63 +480,62 @@ pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Con
     if !doc.get("models").is_some_and(Value::is_object) {
         doc.insert("models".into(), Value::Object(Map::new()));
     }
-    let mut used: HashSet<String> = doc["models"].as_object().unwrap().values().filter_map(|v| v.get("model").and_then(Value::as_str)).filter(|s| !s.is_empty()).map(String::from).collect();
-    let mut next = 334;
-    let mut alloc = || -> Option<String> {
-        while next <= 365 {
-            let s = format!("MODEL_PLACEHOLDER_M{next}");
-            next += 1;
-            if used.insert(s.clone()) {
-                return Some(s);
-            }
-        }
-        None
-    };
+    let used: HashSet<String> = doc["models"].as_object().unwrap().values().filter_map(|v| v.get("model").and_then(Value::as_str)).filter(|s| !s.is_empty()).map(String::from).collect();
+    let mut free: std::collections::VecDeque<String> = (FIRST_SLOT..=LAST_SLOT).map(|n| format!("MODEL_PLACEHOLDER_M{n}")).filter(|s| !used.contains(s)).collect();
     let use_grouped = doc.get("groupedModels").and_then(Value::as_object).is_some_and(|g| !g.is_empty());
+    let want_orchestrator = cfg.antigravity.unlock_orchestrator && first_orchestrator_model(cfg).is_some() && !doc["models"].as_object().unwrap().contains_key(ORCHESTRATOR_KEY);
+
+    // Every enabled model, with the thinking levels it would like to offer.
+    let entries: Vec<(&ProviderConfig, &ModelConfig, Vec<LevelSpec>)> = cfg
+        .providers
+        .iter()
+        .filter(|p| p.enabled)
+        .flat_map(|p| p.models.iter().filter(|m| m.enabled).map(move |m| (p, m)))
+        .map(|(p, m)| (p, m, if use_grouped && m.reasoning { pick_display_levels(m) } else { vec![] }))
+        .collect();
+    let budget = free.len().saturating_sub(usize::from(want_orchestrator));
+    let shares = share_slots(&entries.iter().map(|(_, _, l)| l.len().max(1)).collect::<Vec<_>>(), budget);
+
     let mut new_models: Vec<(String, Map<String, Value>)> = vec![];
     let mut new_groups: Vec<(String, Value)> = vec![];
     let mut added: Vec<String> = vec![];
 
-    for p in cfg.providers.iter().filter(|p| p.enabled) {
-        for m in p.models.iter().filter(|m| m.enabled) {
-            let display = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
-            let base_key = format!("liftgate/{}", model_alias(m));
-            let levels = pick_display_levels(m);
-            if use_grouped && m.reasoning && levels.len() > 1 {
-                // Default: the model's own default level when offered, else
-                // High, else the first level.
-                let want = m.thinking.default_level.trim().to_lowercase();
-                let preferred = levels.iter().find(|l| l.suffix == want).or_else(|| levels.iter().find(|l| l.suffix == "high")).map_or(levels[0].suffix, |l| l.suffix);
-                let (mut group_levels, mut others) = (vec![], vec![]);
-                let (mut def_key, mut def_suffix) = (String::new(), String::new());
-                for lvl in &levels {
-                    let Some(slot) = alloc() else { break };
-                    let key = format!("{base_key}-{}", lvl.suffix);
-                    new_models.push((key.clone(), build_catalog_entry(&slot, p, m, cfg, &format!("{display} ({})", lvl.display), lvl.suffix, lvl.num)));
-                    if def_suffix.is_empty() {
-                        def_suffix = lvl.suffix.into();
-                    }
-                    if lvl.suffix == preferred {
-                        def_key = key;
-                        def_suffix = preferred.into();
-                    } else {
-                        others.push(key);
-                    }
-                    group_levels.push(json!({"thinkingSuffix": lvl.suffix, "thinkingDisplayName": lvl.display}));
+    for ((p, m, all_levels), share) in entries.into_iter().zip(shares) {
+        if share == 0 {
+            continue;
+        }
+        let display = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
+        let base_key = format!("liftgate/{}", model_alias(m));
+        // Default: the model's own default level when offered, else High,
+        // else the first level.
+        let want = m.thinking.default_level.trim().to_lowercase();
+        let preferred = all_levels.iter().find(|l| l.suffix == want).or_else(|| all_levels.iter().find(|l| l.suffix == "high")).map_or("", |l| l.suffix);
+        let levels = keep_levels_near(all_levels, preferred, share);
+        if levels.len() > 1 {
+            let (mut group_levels, mut others) = (vec![], vec![]);
+            let mut def_key = String::new();
+            for lvl in &levels {
+                let Some(slot) = free.pop_front() else { break };
+                let key = format!("{base_key}-{}", lvl.suffix);
+                new_models.push((key.clone(), build_catalog_entry(&slot, p, m, cfg, &format!("{display} ({})", lvl.display), lvl.suffix, lvl.num)));
+                if lvl.suffix == preferred {
+                    def_key = key;
+                } else {
+                    others.push(key);
                 }
-                // Default level first in agentModelSorts so it is selected.
-                if !def_key.is_empty() {
-                    added.push(def_key);
-                }
-                added.extend(others);
-                if !group_levels.is_empty() {
-                    new_groups.push((base_key, json!({"displayName": display, "defaultThinkingSuffix": def_suffix, "supportedThinkingLevels": group_levels})));
-                }
-            } else {
-                let Some(slot) = alloc() else { continue };
-                new_models.push((base_key.clone(), build_catalog_entry(&slot, p, m, cfg, &display, &default_suffix(m), default_level_num(m))));
-                added.push(base_key);
+                group_levels.push(json!({"thinkingSuffix": lvl.suffix, "thinkingDisplayName": lvl.display}));
             }
+            let def_suffix = if def_key.is_empty() { levels[0].suffix } else { preferred };
+            // Default level first in agentModelSorts so it is selected.
+            if !def_key.is_empty() {
+                added.push(def_key);
+            }
+            added.extend(others);
+            new_groups.push((base_key, json!({"displayName": display, "defaultThinkingSuffix": def_suffix, "supportedThinkingLevels": group_levels})));
+        } else {
+            let Some(slot) = free.pop_front() else { continue };
+            new_models.push((base_key.clone(), build_catalog_entry(&slot, p, m, cfg, &display, &default_suffix(m), default_level_num(m))));
+            added.push(base_key);
         }
     }
     if added.is_empty() {
@@ -500,18 +543,14 @@ pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Con
     }
     // Opt-in: expose Antigravity's tier-gated Orchestrator mode selector.
     let mut orch_entry = None;
-    if cfg.antigravity.unlock_orchestrator
+    if want_orchestrator
         && let Some(orch) = first_orchestrator_model(cfg)
+        && let Some(slot) = free.pop_front()
     {
-        const KEY: &str = "gemini-pro-orchestrator";
-        if !doc["models"].as_object().unwrap().contains_key(KEY)
-            && let Some(slot) = alloc()
-        {
-            let mut e = build_catalog_entry(&slot, &ProviderConfig::default(), orch, cfg, "Orchestrator", &default_suffix(orch), default_level_num(orch));
-            e.insert("recommended".into(), Value::Bool(false));
-            orch_entry = Some((KEY.to_string(), e));
-            added.push(KEY.into());
-        }
+        let mut e = build_catalog_entry(&slot, &ProviderConfig::default(), orch, cfg, "Orchestrator", &default_suffix(orch), default_level_num(orch));
+        e.insert("recommended".into(), Value::Bool(false));
+        orch_entry = Some((ORCHESTRATOR_KEY.to_string(), e));
+        added.push(ORCHESTRATOR_KEY.into());
     }
     let models = doc.get_mut("models").and_then(Value::as_object_mut).unwrap();
     for (k, v) in new_models.into_iter().chain(orch_entry) {

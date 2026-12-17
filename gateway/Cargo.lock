@@ -914,6 +914,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "liftgate"
+version = "2.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "http",
+ "include_dir",
+ "libc",
+ "parking_lot",
+ "rand 0.9.5",
+ "rand_core 0.6.4",
+ "regex",
+ "reqwest",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "url",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -983,38 +1015,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "liftgate"
-version = "2.0.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "clap",
- "dirs",
- "flate2",
- "futures-util",
- "hex",
- "http",
- "include_dir",
- "libc",
- "parking_lot",
- "rand 0.9.5",
- "rand_core 0.6.4",
- "regex",
- "reqwest",
- "rsa",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "tokio-stream",
- "url",
 ]
 
 [[package]]

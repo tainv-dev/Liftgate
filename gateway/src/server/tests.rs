@@ -16,6 +16,7 @@ fn sandbox_env(dir: &tempfile::TempDir) -> crate::antigravity::HostEnv {
         zdotdir: None,
         windows: false,
         macos: false,
+        user_env: crate::antigravity::UserEnv::File(dir.path().join("user-env.json")),
     }
 }
 
@@ -281,7 +282,7 @@ fn codex_provider(model_id: &str) -> ProviderConfig {
             inputs: vec!["text".into()],
             supports_tools: true,
             reasoning: true,
-            thinking: ThinkingConfig { default_level: "low".into(), efforts: ["low", "medium", "high", "xhigh", "ultra"].map(String::from).to_vec(), ..Default::default() },
+            thinking: ThinkingConfig { default_level: "low".into(), efforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].map(String::from).to_vec(), ..Default::default() },
             context_window: 272_000,
             max_tokens: 128_000,
             ..Default::default()
@@ -359,7 +360,8 @@ async fn codex_unary_over_sse_with_astra_effort() {
     assert_eq!(p["model"], "gpt-6.3-astra");
     assert_eq!(p["stream"], true);
     assert_eq!(p["store"], false);
-    assert_eq!(p["reasoning"]["effort"], "ultra", "{p}");
+    // The backend rejects "ultra" as an effort (it is a Codex client mode).
+    assert_eq!(p["reasoning"]["effort"], "max", "{p}");
     assert_eq!(cap.auths.lock()[0], "Bearer tok-a1");
 }
 
@@ -461,17 +463,57 @@ fn catalog_injection_grouped_and_flat() {
     let group = &doc["groupedModels"]["liftgate/gpt-6.3-astra"];
     assert_eq!(group["defaultThinkingSuffix"], "low");
     let suffixes: Vec<&str> = group["supportedThinkingLevels"].as_array().unwrap().iter().map(|l| l["thinkingSuffix"].as_str().unwrap()).collect();
-    assert_eq!(suffixes, ["low", "medium", "high", "xhigh", "ultra"]);
-    let ultra = &models["liftgate/gpt-6.3-astra-ultra"];
-    assert_eq!(ultra["modelUrl"], "gemini-api://gpt-6.3-astra@ultra");
-    assert_eq!(ultra["displayName"], "gpt-6.3-astra (Ultra)");
-    assert_eq!(ultra["thinkingLevel"], 4, "Antigravity only knows levels 1-4");
+    // Ultra is sent upstream as Max, so it gets no entry of its own.
+    assert_eq!(suffixes, ["low", "medium", "high", "xhigh", "max"]);
+    assert!(!models.contains_key("liftgate/gpt-6.3-astra-ultra"));
+    let xhigh = &models["liftgate/gpt-6.3-astra-xhigh"];
+    assert_eq!(xhigh["modelUrl"], "gemini-api://gpt-6.3-astra@xhigh");
+    assert_eq!(xhigh["displayName"], "gpt-6.3-astra (Extra)");
+    assert_eq!(xhigh["thinkingLevel"], 4, "Antigravity only knows levels 1-4");
     let flat = &models["liftgate/claude-sonnet-api"];
     assert_eq!(flat["modelUrl"], "gemini-api://claude-sonnet-api");
     let ids = doc["agentModelSorts"][0]["groups"][0]["modelIds"].as_array().unwrap();
     assert_eq!(ids[0], "gemini-x");
     assert_eq!(ids[1], "liftgate/gpt-6.3-astra-low");
     assert!(!models.contains_key("gemini-pro-orchestrator"));
+}
+
+#[test]
+fn catalog_keeps_every_model_when_slots_run_short() {
+    assert_eq!(cloudcode::share_slots(&[5, 5, 1, 5], 9), vec![3, 3, 1, 2]);
+    assert_eq!(cloudcode::share_slots(&[5, 1], 3), vec![2, 1]);
+    assert_eq!(cloudcode::share_slots(&[3, 3, 3], 2), vec![1, 1, 0]);
+    assert_eq!(cloudcode::share_slots(&[2, 0], 10), vec![2, 1]);
+
+    // Eight models with five picker levels each want 40 slots; 31 are free.
+    let mut cfg = crate::config::Config::default();
+    let mut p = codex_provider("m0");
+    let template = p.models[0].clone();
+    p.models = (0..8)
+        .map(|i| {
+            let mut m = template.clone();
+            m.thinking.efforts = ["low", "medium", "high", "xhigh", "max", "ultra"].map(String::from).to_vec();
+            (m.id, m.alias, m.name) = (format!("m{i}"), format!("m{i}"), format!("m{i}"));
+            m
+        })
+        .collect();
+    p.models.push(ModelConfig { id: "flat".into(), name: "Flat".into(), enabled: true, ..Default::default() });
+    cfg.providers.push(p);
+    let mut doc = json!({"models": {"native": {"model": "MODEL_PLACEHOLDER_M340"}}, "groupedModels": {"g": {}}});
+    cloudcode::inject_models_into_catalog(doc.as_object_mut().unwrap(), &cfg);
+    let models = doc["models"].as_object().unwrap();
+    let slots: std::collections::HashSet<&str> = models.values().map(|v| v["model"].as_str().unwrap()).collect();
+    assert_eq!(slots.len(), models.len(), "no slot is used twice");
+    assert_eq!(models.len(), 32, "all 31 free slots plus the native model");
+    assert!(models.contains_key("liftgate/flat"), "the last model is not dropped");
+    for i in 0..8 {
+        let g = &doc["groupedModels"][format!("liftgate/m{i}")];
+        let levels: Vec<&str> = g["supportedThinkingLevels"].as_array().unwrap().iter().map(|l| l["thinkingSuffix"].as_str().unwrap()).collect();
+        assert!(levels.len() >= 3, "m{i}: {levels:?}");
+        assert!(levels.contains(&"low"), "m{i} keeps its default level: {levels:?}");
+        assert!(!levels.contains(&"max"), "the level furthest from the default goes first: {levels:?}");
+        assert_eq!(g["defaultThinkingSuffix"], "low");
+    }
 }
 
 #[test]

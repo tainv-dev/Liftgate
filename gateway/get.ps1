@@ -3,9 +3,9 @@
 #   irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
 #
 # Downloads the latest release binary (no Rust needed), installs the background
-# service + Antigravity integration and the Liftgate Studio plugin. Nothing is
-# written to the global environment: Antigravity is started through the
-# generated launcher (%APPDATA%\liftgate\launch-antigravity.cmd).
+# service + Antigravity integration and the Liftgate Studio plugin. Antigravity
+# is pointed at the gateway through the User environment, so it uses Liftgate
+# however it is started; values you set yourself are left alone.
 #
 # Env overrides:
 #   $env:LIFTGATE_VERSION         pin a tag (default: latest)
@@ -85,19 +85,6 @@ if (($UserPath -split ";") -notcontains $BinDir) {
     Write-Host "Added $BinDir to user PATH (restart terminals to pick it up)"
 }
 
-# Older versions set these globally for every program; remove them, but only
-# when they still hold the values Liftgate wrote.
-foreach ($k in @("CLOUD_CODE_URL", "GOOGLE_GEMINI_BASE_URL", "AICODE_ENDPOINT_URL")) {
-    $v = [Environment]::GetEnvironmentVariable($k, "User")
-    if ($v -and $v -match '^http://(127\.0\.0\.1|localhost):\d+/?$') {
-        [Environment]::SetEnvironmentVariable($k, $null, "User")
-        Write-Host "Removed legacy global $k (the Antigravity launcher sets it per launch)."
-    }
-}
-if ([Environment]::GetEnvironmentVariable("GEMINI_API_KEY", "User") -in @("moonagy-local", "liftgate-local")) {
-    [Environment]::SetEnvironmentVariable("GEMINI_API_KEY", $null, "User")
-}
-
 # Remove the pre-rename MoonAGY binary. `liftgate install` below removes its
 # service and Antigravity entries, and the first run moves its settings.
 $LegacyDir = Join-Path $env:LOCALAPPDATA "moonagy"
@@ -124,6 +111,6 @@ Write-Host "==> Running diagnostics..."
 
 Write-Host ""
 Write-Host "Ready!"
-Write-Host "  1. Start Antigravity with $(Join-Path $env:APPDATA 'liftgate\launch-antigravity.cmd') (the IDE needs no launcher), then open Liftgate Studio"
+Write-Host "  1. Restart Antigravity as usual, then open Liftgate Studio"
 Write-Host "  2. Pick a provider preset, click Detect Local (Ollama/LM Studio), or Sign in with ChatGPT."
 Write-Host "  3. Save & Apply and restart Antigravity once - your models appear in the picker, Orchestrator, and Executor."

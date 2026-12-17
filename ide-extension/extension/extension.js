@@ -200,22 +200,6 @@ function getRoutingState() {
   return { envEnabled: readCloudCodeUrl() === GATEWAY };
 }
 
-// Older versions wrote these to the User environment for every program; remove
-// them, but only while they still hold the values Liftgate wrote.
-async function clearLegacyWindowsEnv() {
-  if (process.platform !== 'win32') return;
-  const script = `
-    foreach ($k in @('CLOUD_CODE_URL','GOOGLE_GEMINI_BASE_URL','AICODE_ENDPOINT_URL')) {
-      $v = [Environment]::GetEnvironmentVariable($k, 'User')
-      if ($v -and $v -match '^http://(127\\.0\\.0\\.1|localhost):\\d+/?$') { [Environment]::SetEnvironmentVariable($k, $null, 'User') }
-    }
-    if ([Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User') -in @('moonagy-local','liftgate-local')) {
-      [Environment]::SetEnvironmentVariable('GEMINI_API_KEY', $null, 'User')
-    }
-  `;
-  await runExec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 8000);
-}
-
 async function startGateway() {
   if (!fs.existsSync(BIN_PATH)) throw new Error(`Binary not found: ${BIN_PATH}`);
   const cur = await fetchOverview(1200);
@@ -435,8 +419,6 @@ async function ensureReady(context, force = false) {
   ensurePromise = (async () => {
     const autoEnabled = context ? context.globalState.get('liftgate.autoEnabled', true) : true;
     if (!force && !autoEnabled) return;
-
-    await clearLegacyWindowsEnv().catch(() => {});
 
     if (!fs.existsSync(BIN_PATH)) return;
 

@@ -12,6 +12,7 @@ fn sandbox(dir: &tempfile::TempDir, windows: bool) -> HostEnv {
         zdotdir: None,
         windows,
         macos: false,
+        user_env: crate::antigravity::UserEnv::File(dir.path().join("user-env.json")),
     }
 }
 
@@ -83,16 +84,45 @@ fn apply_and_remove_preserve_user_settings() {
 }
 
 #[test]
-fn windows_launcher_never_touches_shell_or_global_env() {
+fn windows_routes_antigravity_through_user_env() {
     let dir = tempfile::tempdir().unwrap();
     let env = sandbox(&dir, true);
     let st = apply_sync_with(&cfg(), &env).unwrap();
     assert!(st.desktop_hook.installed);
     let script = std::fs::read_to_string(env.config_dir.join("launch-antigravity.cmd")).unwrap();
     assert!(script.contains("set \"CLOUD_CODE_URL=http://127.0.0.1:24180\""));
-    assert!(!script.contains("setx"), "must not persist variables globally");
     assert!(script.contains("\r\n"));
-    assert!(!env.home.join(".profile").exists());
+    assert!(!env.home.join(".profile").exists(), "no shell RC files on Windows");
+
+    let vars = envhook::read_user_env(&env).unwrap();
+    for k in ["CLOUD_CODE_URL", "GOOGLE_GEMINI_BASE_URL", "AICODE_ENDPOINT_URL"] {
+        assert_eq!(vars[k], "http://127.0.0.1:24180", "{k}");
+    }
+    assert_eq!(vars["GEMINI_API_KEY"], "liftgate-local");
+
+    remove_sync_with(&cfg(), &env).unwrap();
+    assert!(envhook::read_user_env(&env).unwrap().is_empty(), "everything Liftgate set is removed");
+}
+
+#[test]
+fn user_env_keeps_values_the_user_set() {
+    use std::collections::BTreeMap;
+    let m = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+    let base = Some("http://127.0.0.1:24180");
+    // The user's own endpoint and API key stay; an old port and MoonAGY's placeholder are updated.
+    let cur = m(&[("CLOUD_CODE_URL", "https://my-proxy.example"), ("GOOGLE_GEMINI_BASE_URL", "http://localhost:9999/"), ("GEMINI_API_KEY", "moonagy-local")]);
+    let ch = envhook::user_env_changes(&cur, base);
+    assert!(!ch.iter().any(|(k, _)| k == "CLOUD_CODE_URL"));
+    assert!(ch.contains(&("GOOGLE_GEMINI_BASE_URL".into(), Some("http://127.0.0.1:24180".into()))));
+    assert!(ch.contains(&("AICODE_ENDPOINT_URL".into(), Some("http://127.0.0.1:24180".into()))));
+    assert!(ch.contains(&("GEMINI_API_KEY".into(), Some("liftgate-local".into()))));
+    // Already in place: nothing to write.
+    let done =
+        m(&[("CLOUD_CODE_URL", "http://127.0.0.1:24180"), ("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:24180/"), ("AICODE_ENDPOINT_URL", "http://127.0.0.1:24180"), ("GEMINI_API_KEY", "real-key")]);
+    assert!(envhook::user_env_changes(&done, base).is_empty());
+    // Removing never touches a real key or a remote URL.
+    let ch = envhook::user_env_changes(&m(&[("CLOUD_CODE_URL", "https://my-proxy.example"), ("GEMINI_API_KEY", "real-key"), ("AICODE_ENDPOINT_URL", "http://127.0.0.1:24180")]), None);
+    assert_eq!(ch, vec![("AICODE_ENDPOINT_URL".to_string(), None)]);
 }
 
 #[test]

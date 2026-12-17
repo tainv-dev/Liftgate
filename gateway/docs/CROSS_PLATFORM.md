@@ -9,7 +9,7 @@
 | Antigravity CLI Settings | `~/.gemini/antigravity-cli/settings.json` | `~/.gemini/antigravity-cli/settings.json` | `%USERPROFILE%\.gemini\antigravity-cli\settings.json` |
 | Antigravity Plugin | `~/.gemini/config/plugins/liftgate` | `~/.gemini/config/plugins/liftgate` | `%USERPROFILE%\.gemini\config\plugins\liftgate` |
 | Background Service | `~/.config/systemd/user/liftgate.service` | `~/Library/LaunchAgents/io.agy.liftgate.plist` | `%AppData%\Microsoft\Windows\Start Menu\Programs\Startup\liftgate.vbs` |
-| Desktop Hook / Launcher | `~/.config/liftgate/env.sh` + Shell RC | `~/Library/Application Support/liftgate/env.sh` + Shell RC | `%AppData%\liftgate\launch-antigravity.cmd` |
+| Desktop Hook / Launcher | `~/.config/liftgate/env.sh` + Shell RC | `~/Library/Application Support/liftgate/env.sh` + Shell RC | User environment + `%AppData%\liftgate\launch-antigravity.cmd` |
 
 > Set `LIFTGATE_CONFIG_DIR` to override the config & telemetry directory on any OS (`MOONAGY_CONFIG_DIR` is still read for older setups).
 
@@ -72,7 +72,7 @@
      - `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`
      - `%LOCALAPPDATA%\Antigravity\Antigravity.exe`
      - `%ProgramFiles%\Antigravity\Antigravity.exe`
-   - Create a shortcut to `launch-antigravity.cmd` (`scripts\build-and-install.ps1` adds **Antigravity (Liftgate)** to the Start Menu) to start Antigravity Desktop pre-routed through `http://127.0.0.1:24180`. The routing variables are set for that process only; Liftgate never writes them to the User or system environment, and the installers remove the global copies older versions wrote.
+   - `install --sync` / `sync-antigravity` also write `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL` (`http://127.0.0.1:24180`) and a placeholder `GEMINI_API_KEY` to the User environment, so Antigravity Desktop is routed however it is started. A value the user set (anything but a loopback URL or the placeholder key) is left alone; `--remove` and `uninstall` remove only Liftgate's values. `launch-antigravity.cmd` remains for starting Antigravity by hand.
    - Antigravity IDE needs no launcher: `jetski.cloudCodeUrl` and `codeiumDev.languageServerEnv` in its `settings.json` carry the routing.
 
 ---

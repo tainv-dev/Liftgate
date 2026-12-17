@@ -13,7 +13,7 @@ Model của bạn hiện trong bảng chọn model của Antigravity, cạnh Gem
 Liftgate 2.0 là bản viết lại bằng Rust của [MoonAGY](https://moonio.vn/moonagy). Khi nâng cấp từ MoonAGY, cài đặt cũ được tự động chuyển sang.
 
 <p align="center">
-  <img src="./docs/images/liftgate-model-picker.jpg" alt="Bảng chọn model của Antigravity có GPT-6.3-Astra, GPT-6.2-Astra, GPT-6.2-Sol và một model DeepSeek từ Liftgate nằm cạnh Gemini và Claude, đang mở menu mức suy nghĩ Low, Medium, High, Extra, Max, Ultra" width="460" />
+  <img src="./docs/images/liftgate-model-picker.jpg" alt="Bảng chọn model của Antigravity có GPT-6.3-Astra, GPT-6.2-Astra, GPT-6.2-Sol và một model DeepSeek từ Liftgate nằm cạnh Gemini và Claude, đang mở menu mức suy nghĩ Low, Medium, High, Extra, Max" width="460" />
 </p>
 
 | Liftgate Studio: bật/tắt model | Liftgate Studio: mức dùng, cache và quota |
@@ -24,7 +24,7 @@ Liftgate 2.0 là bản viết lại bằng Rust của [MoonAGY](https://moonio.v
 
 - **Nói được mọi chuẩn API phổ biến.** Request Gemini của Antigravity được dịch sang Anthropic Messages (có prompt cache và adaptive thinking), OpenAI Chat Completions hoặc OpenAI Responses API.
 - **Dùng gói ChatGPT của bạn.** Đăng nhập bằng Codex OAuth hoặc nhập `~/.codex/auth.json`. Nhiều tài khoản có thể chia tải: dùng hết tài khoản này mới sang tài khoản khác, hoặc xoay vòng, và tự tạm nghỉ khi gặp HTTP 429. Studio hiện quota 5 giờ và quota tuần của từng tài khoản theo thời gian thực.
-- **Hiểu từng model.** Model đã biết được đặt sẵn context và mức suy nghĩ đúng. Ví dụ `gpt-6.3-astra` có context 272K và các mức Low tới Ultra trong bảng chọn. Model mới mà tài khoản được dùng sẽ được thêm bằng **Fetch & add models**, còn những model bạn đã tắt vẫn giữ nguyên trạng thái tắt.
+- **Hiểu từng model.** Model đã biết được đặt sẵn context và mức suy nghĩ đúng. Ví dụ `gpt-6.3-astra` có context 272K và các mức Low tới Max trong bảng chọn. Ultra và Persistent của ChatGPT là chế độ của ứng dụng Codex (tự chia việc, làm việc dài hạn), không phải mức suy luận riêng, nên Liftgate gửi chúng dưới dạng Max. Model mới mà tài khoản được dùng sẽ được thêm bằng **Fetch & add models**, còn những model bạn đã tắt vẫn giữ nguyên trạng thái tắt.
 - **Liftgate Studio ngay trong Antigravity.** Một panel bên cạnh, gồm 5 tab:
   - **Models:** bật/tắt từng model.
   - **Usage:** request, tỉ lệ trúng cache, độ trễ, token, chi phí ước tính và quota.
@@ -61,9 +61,11 @@ Script này làm các việc sau:
 - Cho gateway tự chạy khi đăng nhập (`Startup\liftgate.vbs`).
 - Đồng bộ model vào Antigravity.
 - Cài plugin Liftgate Studio và extension cho IDE.
-- Thêm shortcut **Antigravity (Liftgate)** vào Start Menu.
+- Trỏ Antigravity vào gateway qua biến môi trường User (`CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL` và một `GEMINI_API_KEY` giữ chỗ), giống MoonAGY.
 
-Mở Antigravity App bằng shortcut đó: shortcut chỉ đặt biến định tuyến cho riêng tiến trình Antigravity đó. Không biến môi trường toàn cục nào bị ghi. Antigravity IDE không cần shortcut, vì IDE đọc cấu hình định tuyến từ settings của nó.
+Sau đó mở lại Antigravity như bình thường (taskbar, desktop hoặc Start Menu), không cần shortcut riêng. Nếu bạn đã tự đặt giá trị cho các biến này thì Liftgate không ghi đè, và `liftgate uninstall` chỉ xoá những biến do Liftgate ghi. Antigravity IDE đọc cấu hình định tuyến từ settings của nó.
+
+> Vì là biến cho cả tài khoản, các chương trình khác đọc chúng (ví dụ Gemini CLI) cũng sẽ đi qua Liftgate khi Liftgate còn được cài.
 
 > Hãy chạy bộ cài trong cửa sổ PowerShell hoặc Windows Terminal bình thường. Một số app dạng gói (ví dụ terminal nằm bên trong app tải từ Microsoft Store) chuyển mọi file ghi vào `AppData` sang một thư mục riêng. Nếu cài từ đó, lúc đăng nhập Windows sẽ không tìm thấy `liftgate.exe`.
 

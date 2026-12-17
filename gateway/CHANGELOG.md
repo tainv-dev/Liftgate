@@ -4,6 +4,29 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **Antigravity works without a special shortcut on Windows.** Like MoonAGY,
+  `liftgate install --sync` writes `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`,
+  `AICODE_ENDPOINT_URL` and a placeholder `GEMINI_API_KEY` to the User
+  environment, so Antigravity started from the taskbar, desktop or Start Menu
+  uses Liftgate. Values the user set are never overwritten, and
+  `liftgate uninstall` / `sync-antigravity --remove` remove only Liftgate's.
+  The "Antigravity (Liftgate)" shortcut is removed; `launch-antigravity.cmd`
+  is still written for starting Antigravity by hand.
+- The IDE extension no longer clears those variables on start.
+
+### Fixed
+- Choosing **Ultra** failed with HTTP 400 `invalid_value`: ChatGPT lists
+  `ultra` and `persistent`, but they are Codex app modes (task delegation,
+  long-running work) and the backend rejects them as `reasoning.effort`. They
+  are now sent as `max`, and Ultra is no longer offered in the picker.
+- Models no longer disappear from the Antigravity picker when the catalog
+  runs out of slots (32): every model gets one entry first, then extra thinking
+  levels are shared out, dropping the levels furthest from each model's
+  default. Before, the last models were cut to one level or left out.
+
 ## [2.0.0] - 2026-12-18
 
 ### Changed

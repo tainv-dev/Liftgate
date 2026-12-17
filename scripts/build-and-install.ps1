@@ -2,17 +2,15 @@ $ErrorActionPreference = "Stop"
 
 # Full Windows developer install from this checkout:
 #   1. gateway\install.ps1 (cargo build, Startup launcher, Antigravity sync, plugin)
-#   2. Start Menu shortcut for the Antigravity launcher (routing is scoped to it)
-#   3. Package and install the Liftgate IDE extension
-# Nothing is written to the global environment.
+#   2. Package and install the Liftgate IDE extension
+# Antigravity is routed through the User environment, so it needs no special
+# shortcut.
 
 $Root = Split-Path -Parent $PSScriptRoot
 $GatewayDir = Join-Path $Root "gateway"
 $ExtRoot = Join-Path $Root "ide-extension"
 $ExtDist = Join-Path $ExtRoot "dist"
 $IdeCli = Join-Path $env:LOCALAPPDATA "Programs\Antigravity IDE\bin\antigravity-ide.cmd"
-$ConfigDir = if ($env:LIFTGATE_CONFIG_DIR) { $env:LIFTGATE_CONFIG_DIR } else { Join-Path $env:APPDATA "liftgate" }
-$Launcher = Join-Path $ConfigDir "launch-antigravity.cmd"
 $StartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 
 Write-Host "==> 0. Removing the old MoonAGY IDE extension and shortcuts..."
@@ -27,7 +25,8 @@ if (Test-Path $IdeCli) {
     }
     $ErrorActionPreference = "Stop"
 }
-foreach ($n in @("Antigravity (MoonAGY).lnk", "MoonAGY Gateway.lnk")) {
+# Shortcuts from older builds: Antigravity no longer needs its own launcher.
+foreach ($n in @("Antigravity (MoonAGY).lnk", "MoonAGY Gateway.lnk", "Antigravity (Liftgate).lnk", "Liftgate Gateway.lnk")) {
     Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $StartMenu $n)
 }
 
@@ -35,23 +34,7 @@ Write-Host "==> 1. Building and installing the gateway..."
 & (Join-Path $GatewayDir "install.ps1")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> 2. Creating Start Menu shortcut for the Antigravity launcher..."
-# Replaced by the launcher shortcut; the Startup entry already runs the gateway.
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $StartMenu "Liftgate Gateway.lnk")
-if (Test-Path $Launcher) {
-    $Ws = New-Object -ComObject WScript.Shell
-    $Sc = $Ws.CreateShortcut((Join-Path $StartMenu "Antigravity (Liftgate).lnk"))
-    $Sc.TargetPath = $Launcher
-    $Sc.WorkingDirectory = $ConfigDir
-    $Sc.WindowStyle = 7
-    $Sc.Description = "Start Antigravity routed through the local Liftgate gateway"
-    $Sc.Save()
-    Write-Host "Shortcut: Start Menu > Antigravity (Liftgate)"
-} else {
-    Write-Warning "Launcher not found at $Launcher (run 'liftgate sync-antigravity')."
-}
-
-Write-Host "==> 3. Checking and packaging the Liftgate IDE extension..."
+Write-Host "==> 2. Checking and packaging the Liftgate IDE extension..."
 node --check (Join-Path $ExtRoot "extension\extension.js")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $Version = (Get-Content -Raw (Join-Path $ExtRoot "extension\package.json") | ConvertFrom-Json).version
@@ -73,7 +56,7 @@ try {
 }
 Write-Host "Packaged: $VsixPath"
 
-Write-Host "==> 4. Installing the extension into Antigravity IDE..."
+Write-Host "==> 3. Installing the extension into Antigravity IDE..."
 if (Test-Path $IdeCli) {
     & $IdeCli --install-extension $VsixPath --force
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -82,5 +65,5 @@ if (Test-Path $IdeCli) {
 }
 
 Write-Host "==> Done!"
-Write-Host "  Antigravity: start it from Start Menu > Antigravity (Liftgate)."
+Write-Host "  Antigravity: restart it as usual (taskbar, desktop or Start Menu)."
 Write-Host "  Antigravity IDE: reload the window (Ctrl+Shift+P -> Developer: Reload Window) to open Liftgate."

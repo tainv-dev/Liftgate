@@ -9,7 +9,7 @@ Your models appear in Antigravity's model picker next to the native Gemini and C
 Liftgate 2.0 is a Rust rewrite of [MoonAGY](https://moonio.vn/moonagy). Upgrading from MoonAGY moves your settings automatically.
 
 <p align="center">
-  <img src="./docs/images/liftgate-model-picker.jpg" alt="Antigravity model picker listing GPT-6.3-Astra, GPT-6.2-Astra, GPT-6.2-Sol and a DeepSeek model from Liftgate next to Gemini and Claude, with the thinking-effort submenu Low, Medium, High, Extra, Max and Ultra open" width="460" />
+  <img src="./docs/images/liftgate-model-picker.jpg" alt="Antigravity model picker listing GPT-6.3-Astra, GPT-6.2-Astra, GPT-6.2-Sol and a DeepSeek model from Liftgate next to Gemini and Claude, with the thinking-effort submenu Low, Medium, High, Extra and Max open" width="460" />
 </p>
 
 | Liftgate Studio: turn models on and off | Liftgate Studio: usage, cache and quotas |
@@ -20,7 +20,7 @@ Liftgate 2.0 is a Rust rewrite of [MoonAGY](https://moonio.vn/moonagy). Upgradin
 
 - **Speaks every common API.** Antigravity's Gemini requests are translated to Anthropic Messages (with prompt caching and adaptive thinking), OpenAI Chat Completions or the OpenAI Responses API.
 - **Brings in your ChatGPT subscription.** Sign in with Codex OAuth or import `~/.codex/auth.json`. Several accounts can share the load (fill-first or round-robin, with cooldown on HTTP 429), and Studio shows each account's live 5-hour and weekly quota.
-- **Knows the models.** Known models get the right context window and thinking levels automatically. For example, `gpt-6.3-astra` gets 272K context and Low to Ultra in the picker. New models your account gains are added with **Fetch & add models**, and the models you switched off stay off.
+- **Knows the models.** Known models get the right context window and thinking levels automatically. For example, `gpt-6.3-astra` gets 272K context and Low to Max in the picker. ChatGPT's Ultra and Persistent are Codex app modes (task delegation, long-running work), not separate reasoning efforts, so Liftgate sends them as Max. New models your account gains are added with **Fetch & add models**, and the models you switched off stay off.
 - **Liftgate Studio inside Antigravity.** A side panel with five tabs:
   - **Models:** turn each model on or off.
   - **Usage:** requests, cache hit rate, latency, tokens, cost estimate and quotas.
@@ -57,9 +57,11 @@ This does the following:
 - Starts the gateway at sign-in (`Startup\liftgate.vbs`).
 - Syncs your models into Antigravity.
 - Installs the Liftgate Studio plugin and the IDE extension.
-- Adds the Start Menu shortcut **Antigravity (Liftgate)**.
+- Points Antigravity at the gateway through your User environment (`CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL`, and a placeholder `GEMINI_API_KEY`), as MoonAGY did.
 
-Start Antigravity App from that shortcut: it sets the routing variables for that Antigravity process only. Nothing is written to your global environment. Antigravity IDE needs no shortcut, because it reads its routing from its own settings.
+Then restart Antigravity the way you always do (taskbar, desktop or Start Menu); no special shortcut is needed. Values you set yourself for these variables are never overwritten, and `liftgate uninstall` removes only the ones Liftgate wrote. Antigravity IDE reads its routing from its own settings.
+
+> Because the variables are user-wide, other programs that read them (for example the Gemini CLI) also go through Liftgate while it is installed.
 
 > Run the installer from a normal PowerShell or Windows Terminal window. Some packaged apps (for example terminals inside Microsoft Store apps) redirect writes to `AppData` into a private folder. If you install from one of those, Windows cannot find `liftgate.exe` at sign-in.
 
