@@ -12,7 +12,7 @@
 use super::{HostEnv, UserEnv, write_backup_once};
 use crate::config::{self, Config};
 use crate::fsutil;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -31,6 +31,13 @@ pub struct DesktopHookStatus {
     pub installed: bool,
     pub env_file: String,
     pub rc_file: String,
+    /// Windows: where the User-environment routing points — "gateway",
+    /// "missing", "stale" (another loopback port) or "custom" (the user's own).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub routing: String,
+    /// A problem that did not stop the sync (e.g. the registry was not writable).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub warning: String,
 }
 
 pub(crate) fn env_script_path(env: &HostEnv) -> PathBuf {
@@ -93,13 +100,37 @@ pub(crate) fn remove_candidate_paths(env: &HostEnv) -> Vec<PathBuf> {
     dedup(v)
 }
 
-pub(crate) fn status(env: &HostEnv) -> DesktopHookStatus {
+/// The gateway URL the desktop hook points Antigravity at.
+pub(crate) fn hook_base(cfg: &Config) -> String {
+    let port = if cfg.server.port == 0 { config::DEFAULT_LISTEN_PORT as i64 } else { cfg.server.port };
+    format!("http://127.0.0.1:{port}")
+}
+
+/// Where the User-environment routing variables point (see [`DesktopHookStatus::routing`]).
+pub(crate) fn classify_routing(current: &BTreeMap<String, String>, base: &str) -> &'static str {
+    let vals: Vec<&str> = ROUTING_VARS.iter().map(|k| current.get(*k).map_or("", |v| v.trim())).collect();
+    if vals.iter().all(|v| v.is_empty()) {
+        "missing"
+    } else if vals.iter().any(|v| !v.is_empty() && !is_loopback_url(v)) {
+        "custom"
+    } else if vals.iter().all(|v| v.trim_end_matches('/') == base) {
+        "gateway"
+    } else {
+        "stale"
+    }
+}
+
+pub(crate) fn status(env: &HostEnv, base: &str) -> DesktopHookStatus {
     let env_path = env_script_path(env);
     let env_file = env_path.display().to_string();
     if env.windows {
         // The routing itself lives in the User environment; env_file is the
         // launcher kept for starting Antigravity by hand.
-        return DesktopHookStatus { installed: env_path.exists(), rc_file: "User environment (HKCU\\Environment)".into(), env_file };
+        let (routing, warning) = match read_user_env(env) {
+            Ok(cur) => (classify_routing(&cur, base).to_string(), String::new()),
+            Err(e) => ("unknown".to_string(), format!("could not read the Antigravity routing variables: {e:#}")),
+        };
+        return DesktopHookStatus { installed: env_path.exists() && routing == "gateway", rc_file: "User environment (HKCU\\Environment)".into(), env_file, routing, warning };
     }
     let targets = detect_shell_rc_files(env);
     let mut rc = targets.first().map(|p| p.display().to_string()).unwrap_or_default();
@@ -110,7 +141,7 @@ pub(crate) fn status(env: &HostEnv) -> DesktopHookStatus {
         installed = true;
         rc = c.display().to_string();
     }
-    DesktopHookStatus { installed, env_file, rc_file: rc }
+    DesktopHookStatus { installed, env_file, rc_file: rc, ..Default::default() }
 }
 
 fn windows_launcher(base: &str) -> String {
@@ -280,46 +311,39 @@ pub(crate) fn user_env_changes(current: &BTreeMap<String, String>, base: Option<
     out
 }
 
-fn powershell(script: &str) -> Result<String> {
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let out = cmd.output().context("run powershell.exe")?;
-    if !out.status.success() {
-        bail!("powershell.exe failed: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
-}
-
-fn ps_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
 pub(crate) fn read_user_env(env: &HostEnv) -> Result<BTreeMap<String, String>> {
     let keys: Vec<&str> = ROUTING_VARS.iter().copied().chain([API_KEY_VAR]).collect();
-    let raw = match &env.user_env {
-        UserEnv::File(p) => match std::fs::read_to_string(p) {
-            Ok(s) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-            Err(e) => return Err(e.into()),
-        },
-        UserEnv::Real if cfg!(windows) => {
-            let list = keys.iter().map(|k| ps_quote(k)).collect::<Vec<_>>().join(",");
-            powershell(&format!("$o=[ordered]@{{}}; foreach($k in @({list})){{ $v=[Environment]::GetEnvironmentVariable($k,'User'); if($v){{ $o[$k]=$v }} }}; $o | ConvertTo-Json -Compress"))?
+    match &env.user_env {
+        UserEnv::File(p) => {
+            let raw = match std::fs::read_to_string(p) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+                Err(e) => return Err(e.into()),
+            };
+            if raw.trim().is_empty() {
+                return Ok(BTreeMap::new());
+            }
+            let all: BTreeMap<String, String> = serde_json::from_str(&raw).context("parse User environment")?;
+            Ok(all.into_iter().filter(|(k, _)| keys.contains(&k.as_str())).collect())
         }
-        UserEnv::Real => return Ok(BTreeMap::new()),
-    };
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Ok(BTreeMap::new());
+        UserEnv::Real => real_user_env(&keys),
     }
-    let all: BTreeMap<String, String> = serde_json::from_str(raw).context("parse User environment")?;
-    Ok(all.into_iter().filter(|(k, _)| keys.contains(&k.as_str())).collect())
+}
+
+#[cfg(windows)]
+fn real_user_env(keys: &[&str]) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for k in keys {
+        if let Some(v) = super::winenv::get(k)?.filter(|v| !v.is_empty()) {
+            out.insert(k.to_string(), v);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(not(windows))]
+fn real_user_env(_keys: &[&str]) -> Result<BTreeMap<String, String>> {
+    Ok(BTreeMap::new())
 }
 
 fn write_user_env(env: &HostEnv, changes: &[(String, Option<String>)]) -> Result<()> {
@@ -339,21 +363,13 @@ fn write_user_env(env: &HostEnv, changes: &[(String, Option<String>)]) -> Result
                 };
             }
             std::fs::write(p, serde_json::to_vec_pretty(&all)?)?;
+            Ok(())
         }
-        UserEnv::Real if cfg!(windows) => {
-            // SetEnvironmentVariable(..., 'User') also broadcasts
-            // WM_SETTINGCHANGE, so Explorer hands the new values to programs
-            // started afterwards.
-            let script = changes
-                .iter()
-                .map(|(k, v)| format!("[Environment]::SetEnvironmentVariable({}, {}, 'User')", ps_quote(k), v.as_deref().map(ps_quote).unwrap_or_else(|| "$null".into())))
-                .collect::<Vec<_>>()
-                .join("; ");
-            powershell(&script)?;
-        }
-        UserEnv::Real => {}
+        #[cfg(windows)]
+        UserEnv::Real => super::winenv::set_all(changes),
+        #[cfg(not(windows))]
+        UserEnv::Real => Ok(()),
     }
-    Ok(())
 }
 
 /// Points the User environment at the gateway (Windows).
@@ -368,17 +384,41 @@ fn remove_user_env(env: &HostEnv) -> Result<()> {
     write_user_env(env, &user_env_changes(&current, None))
 }
 
+/// Windows: routes Antigravity to a gateway that just started, if the user
+/// synced Liftgate (the launcher marks that). Returns whether it did.
+pub fn resume_desktop_routing(cfg: &Config, env: &HostEnv) -> Result<bool> {
+    if !env.windows || !env_script_path(env).exists() {
+        return Ok(false);
+    }
+    apply_user_env(env, &hook_base(cfg))?;
+    Ok(true)
+}
+
+/// Windows: withdraws the routing while the gateway is stopped, so
+/// Antigravity started meanwhile uses its own backend. The launcher stays, so
+/// the next `liftgate serve` resumes it.
+pub fn suspend_desktop_routing(env: &HostEnv) -> Result<()> {
+    if !env.windows {
+        return Ok(());
+    }
+    remove_user_env(env)
+}
+
 /// Writes env.sh (or the Windows launcher and User environment) and hooks the
 /// shell RC files.
 pub fn install_desktop_hook(cfg: &Config, env: &HostEnv) -> Result<DesktopHookStatus> {
     let env_path = env_script_path(env);
     fsutil::ensure_safe_dir(&env.config_dir)?;
-    let port = if cfg.server.port == 0 { config::DEFAULT_LISTEN_PORT as i64 } else { cfg.server.port };
-    let base = format!("http://127.0.0.1:{port}");
+    let base = hook_base(cfg);
     if env.windows {
         write_preserve(&env_path, windows_launcher(&base).as_bytes(), 0o644)?;
-        apply_user_env(env, &base).context("set the Antigravity routing variables in the User environment")?;
-        return Ok(status(env));
+        // A registry problem must not stop the model sync: report it instead.
+        let err = apply_user_env(env, &base).err();
+        let mut st = status(env, &base);
+        if let Some(e) = err {
+            st.warning = format!("could not set the Antigravity routing variables in the User environment: {e:#}");
+        }
+        return Ok(st);
     }
     write_preserve(&env_path, posix_script(&base).as_bytes(), 0o600)?;
     remove_legacy_hook(env);
@@ -390,15 +430,13 @@ pub fn install_desktop_hook(cfg: &Config, env: &HostEnv) -> Result<DesktopHookSt
         let p = env_path.display();
         upsert_marker_block(&rc, &format!("{MARKER_BEGIN}\n[ -f \"{p}\" ] && . \"{p}\"\n{MARKER_END}\n"))?;
     }
-    Ok(status(env))
+    Ok(status(env, &base))
 }
 
 /// Removes the marker blocks, the fish hook and env.sh / the launcher.
 pub fn remove_desktop_hook(env: &HostEnv) -> Result<DesktopHookStatus> {
     let _ = std::fs::remove_file(env_script_path(env));
-    if env.windows {
-        remove_user_env(env).context("remove the Antigravity routing variables from the User environment")?;
-    }
+    let warning = if env.windows { remove_user_env(env).err().map(|e| format!("could not remove the Antigravity routing variables from the User environment: {e:#}")) } else { None };
     if !env.windows {
         for rc in remove_candidate_paths(env) {
             if rc.file_name().is_some_and(|n| n == FISH_HOOK || n == LEGACY_FISH_HOOK) {
@@ -408,7 +446,9 @@ pub fn remove_desktop_hook(env: &HostEnv) -> Result<DesktopHookStatus> {
             }
         }
     }
-    Ok(status(env))
+    let mut st = status(env, "");
+    st.warning = warning.unwrap_or_default();
+    Ok(st)
 }
 
 pub(crate) fn upsert_marker_block(path: &Path, block: &str) -> Result<()> {

@@ -13,63 +13,104 @@ env:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      # One platform's runner outage must not block the others.
+      fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, asset: liftgate-linux-amd64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, asset: liftgate-linux-arm64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, asset: liftgate-darwin-arm64 }
-          - { os: macos-latest, target: x86_64-apple-darwin, asset: liftgate-darwin-amd64 }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: liftgate-windows-amd64.exe }
+          - { os: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-gnu }
+          # Both macOS builds share one (often scarce) Apple silicon runner;
+          # x86_64 is cross-compiled there.
+          - { os: macos-latest, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          - { os: windows-latest, targets: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: gateway
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - id: toolchain
+        name: Toolchain targets
+        run: echo "list=$(echo '${{ matrix.targets }}' | tr ' ' ',')" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ steps.toolchain.outputs.list }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gateway
-          key: ${{ matrix.target }}
-      - name: Test
-        # Cross-built targets (x86_64 on Apple silicon) are only compiled.
-        if: matrix.target != 'x86_64-apple-darwin'
-        run: cargo test --locked --target ${{ matrix.target }}
-      - name: Build
-        run: cargo build --locked --release --target ${{ matrix.target }}
-      - name: Stage
+          key: ${{ matrix.os }}
+      - name: Test, build and stage
         run: |
+          set -euo pipefail
+          host="$(rustc -vV | sed -n 's/^host: //p')"
           mkdir -p ../dist
-          src="target/${{ matrix.target }}/release/liftgate"
-          [[ -f "$src.exe" ]] && src="$src.exe"
-          cp "$src" "../dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v4
+          for target in ${{ matrix.targets }}; do
+            # Cross-built targets (x86_64 on Apple silicon) are only compiled.
+            if [[ "$target" == "$host" ]]; then
+              cargo test --locked --target "$target"
+            fi
+            cargo build --locked --release --target "$target"
+            case "$target" in
+              x86_64-unknown-linux-gnu) asset=liftgate-linux-amd64 ;;
+              aarch64-unknown-linux-gnu) asset=liftgate-linux-arm64 ;;
+              aarch64-apple-darwin) asset=liftgate-darwin-arm64 ;;
+              x86_64-apple-darwin) asset=liftgate-darwin-amd64 ;;
+              x86_64-pc-windows-msvc) asset=liftgate-windows-amd64.exe ;;
+              *) echo "no asset name for $target" >&2; exit 1 ;;
+            esac
+            src="target/$target/release/liftgate"
+            [[ -f "$src.exe" ]] && src="$src.exe"
+            cp "$src" "../dist/$asset"
+          done
+          ls -l ../dist
+      - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          name: binaries-${{ matrix.os }}
+          path: dist/liftgate-*
           if-no-files-found: error
 
   publish:
     needs: build
+    # Publish what was built even if one platform failed; re-running the
+    # failed job and then this one adds the missing binary to the release.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: binaries-*
           merge-multiple: true
-      - name: Checksums
+      - name: Checksums and missing platforms
         working-directory: dist
-        run: sha256sum liftgate-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(liftgate-*)
+          if (( ${#files[@]} == 0 )); then
+            echo "No binaries were built; nothing to publish." >&2
+            exit 1
+          fi
+          sha256sum liftgate-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          : > ../notes.md
+          for a in liftgate-linux-amd64 liftgate-linux-arm64 liftgate-darwin-arm64 liftgate-darwin-amd64 liftgate-windows-amd64.exe; do
+            [[ -f "$a" ]] || echo "- \`$a\` is missing: its build failed and will be added when the job is re-run." >> ../notes.md
+          done
+          if [[ -s ../notes.md ]]; then
+            sed -i '1i **Not every platform built:**\n' ../notes.md
+            cat ../notes.md
+          fi
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          body_path: notes.md
           files: |
             dist/liftgate-*
             dist/SHA256SUMS.txt

@@ -5,8 +5,10 @@ mod envhook;
 mod ide;
 pub mod mcp;
 pub mod service;
+#[cfg(windows)]
+mod winenv;
 
-pub use envhook::{DesktopHookStatus, install_desktop_hook, remove_desktop_hook};
+pub use envhook::{DesktopHookStatus, install_desktop_hook, remove_desktop_hook, resume_desktop_routing, suspend_desktop_routing};
 pub use ide::IdeSyncStatus;
 
 use crate::config::{self, Config};
@@ -181,7 +183,7 @@ pub(crate) fn write_json_if_changed(path: &Path, doc: &Value) -> Result<bool> {
 pub fn get_sync_status(cfg: &Config, env: &HostEnv) -> SyncStatus {
     let path = resolve_settings_path(cfg, env);
     let desired = build_custom_models_list(cfg);
-    let desktop = envhook::status(env);
+    let desktop = envhook::status(env, &envhook::hook_base(cfg));
     let mut st = SyncStatus {
         settings_path: path.display().to_string(),
         backup_exists: backup_path(&path).exists(),
@@ -275,7 +277,7 @@ pub fn apply_sync_with(cfg: &Config, env: &HostEnv) -> Result<SyncStatus> {
 
     let hook_paths = envhook::apply_paths(env);
     let before = snapshot_paths(&hook_paths);
-    install_desktop_hook(cfg, env).context("install desktop env hook")?;
+    let hook = install_desktop_hook(cfg, env).context("install desktop env hook")?;
     let desktop_changed = paths_changed(&before, &envhook::apply_paths(env));
 
     let cli_changed = apply_cli_settings(cfg, env)?;
@@ -290,6 +292,9 @@ pub fn apply_sync_with(cfg: &Config, env: &HostEnv) -> Result<SyncStatus> {
 
     let mut st = get_sync_status(cfg, env);
     st.settings_changed = desktop_changed || cli_changed || ide_changed;
+    if !hook.warning.is_empty() {
+        st.desktop_hook.warning = hook.warning;
+    }
     Ok(st)
 }
 
@@ -367,6 +372,19 @@ fn apply_cli_settings(cfg: &Config, env: &HostEnv) -> Result<bool> {
 /// Removes the env hook, our CLI customModels entries and our IDE keys.
 pub fn remove_sync(cfg: &Config) -> Result<SyncStatus> {
     remove_sync_with(cfg, &HostEnv::detect()?)
+}
+
+/// Restores only Antigravity IDE's own routing (its settings.json), leaving
+/// the Desktop App integration and the gateway alone.
+pub fn remove_ide_sync(cfg: &Config) -> Result<IdeSyncStatus> {
+    remove_ide_sync_with(cfg, &HostEnv::detect()?)
+}
+
+pub fn remove_ide_sync_with(cfg: &Config, env: &HostEnv) -> Result<IdeSyncStatus> {
+    let _g = SYNC_MU.lock();
+    let _lock = lock_sync_settings(&env.config_dir)?;
+    ide::remove(cfg, env)?;
+    Ok(ide::status(cfg, env))
 }
 
 pub fn remove_sync_with(cfg: &Config, env: &HostEnv) -> Result<SyncStatus> {

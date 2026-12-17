@@ -363,6 +363,8 @@ async fn codex_unary_over_sse_with_astra_effort() {
     // The backend rejects "ultra" as an effort (it is a Codex client mode).
     assert_eq!(p["reasoning"]["effort"], "max", "{p}");
     assert_eq!(cap.auths.lock()[0], "Bearer tok-a1");
+    // Usage shows what was sent, not what was asked for.
+    assert_eq!(ts.state.telemetry.summary(5).recent_requests[0].effort, "max");
 }
 
 #[tokio::test]
@@ -514,6 +516,14 @@ fn catalog_keeps_every_model_when_slots_run_short() {
         assert!(!levels.contains(&"max"), "the level furthest from the default goes first: {levels:?}");
         assert_eq!(g["defaultThinkingSuffix"], "low");
     }
+
+    // Studio is told which levels the picker cannot show.
+    let hidden = cloudcode::picker_hidden_levels(&cfg);
+    assert!(!hidden.is_empty());
+    assert!(hidden.iter().all(|h| h["model"] != "Flat"), "{hidden:?}");
+    assert!(hidden.iter().all(|h| h["hidden"].as_array().unwrap().contains(&json!("max"))), "{hidden:?}");
+    cfg.providers[0].models.truncate(3);
+    assert!(cloudcode::picker_hidden_levels(&cfg).is_empty(), "three models fit");
 }
 
 #[test]
@@ -1205,4 +1215,24 @@ async fn pool_admin_endpoints() {
 
     assert_eq!(post_json("/api/v1/chatgpt/toggle", json!({})).await.0, 400);
     assert_eq!(post_json("/api/v1/chatgpt/reorder", json!({"order":["nope"]})).await.0, 400);
+}
+
+#[tokio::test]
+async fn shutdown_endpoint_stops_serve_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(Some(dir.path().join("config.json"))).unwrap();
+    let tel = telemetry::Store::new(Some(dir.path().join("data")));
+    let state = AppState::new(store, tel, sandbox_env(&dir));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let task = tokio::spawn(serve_on(l, state, std::future::pending()));
+    let c = reqwest::Client::new();
+    // A cross-site page must not be able to stop the gateway.
+    let r = c.post(format!("{base}/api/v1/shutdown")).header("sec-fetch-site", "cross-site").json(&json!({})).send().await.unwrap();
+    assert_eq!(r.status(), 403);
+    let r = c.get(format!("{base}/api/v1/shutdown")).send().await.unwrap();
+    assert_eq!(r.status(), 405);
+    let r = c.post(format!("{base}/api/v1/shutdown")).json(&json!({})).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    tokio::time::timeout(Duration::from_secs(5), task).await.expect("server stops").unwrap().unwrap();
 }

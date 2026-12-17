@@ -2,7 +2,7 @@
   "name": "liftgate-ide",
   "displayName": "Liftgate",
   "description": "Control panel for Liftgate local gateway on Windows: Start/Restart/Stop gateway, sync models into the IDE settings, and manage ChatGPT/API providers.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "liftgate",
   "author": "moonio.vn",
   "engines": {

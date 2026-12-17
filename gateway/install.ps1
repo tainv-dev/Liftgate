@@ -24,12 +24,24 @@ Write-Host "==> Building liftgate.exe (cargo build --release)..."
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $Built = Join-Path $RepoDir "target\release\liftgate.exe"
 
+# A running gateway locks its executable. Stop it cleanly (this also hands
+# Antigravity its own backend back until the new one starts), then move the
+# old file aside: Antigravity's `liftgate mcp` processes may still hold it.
+function Stop-LiftgateGateway([string]$Exe) {
+    if (-not (Test-Path $Exe)) { return }
+    # Builds before 2.0.2 reject `stop` on stderr; never let that abort the install.
+    try { & $Exe stop *> $null } catch { }
+    # Builds before 2.0.2 have no `stop`: end only their `serve` processes.
+    Get-CimInstance Win32_Process -Filter "Name = 'liftgate.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '\sserve(\s|$)' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300
+    Get-ChildItem -Path "$Exe.old-*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Move-Item -Force $Exe "$Exe.old-$([DateTime]::Now.Ticks)"
+}
+
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-# A running gateway locks its executable; stop only the installed copy.
-Get-Process -Name liftgate -ErrorAction SilentlyContinue |
-    Where-Object { -not $_.Path -or $_.Path -eq $BinPath } |
-    Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 300
+Stop-LiftgateGateway $BinPath
 Copy-Item -Force $Built $BinPath
 Write-Host "Installed binary: $BinPath"
 

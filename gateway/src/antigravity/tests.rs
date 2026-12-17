@@ -100,8 +100,40 @@ fn windows_routes_antigravity_through_user_env() {
     }
     assert_eq!(vars["GEMINI_API_KEY"], "liftgate-local");
 
+    assert_eq!(st.desktop_hook.routing, "gateway");
+    assert!(st.desktop_hook.warning.is_empty());
+
     remove_sync_with(&cfg(), &env).unwrap();
     assert!(envhook::read_user_env(&env).unwrap().is_empty(), "everything Liftgate set is removed");
+}
+
+#[test]
+fn registry_failure_does_not_block_model_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = sandbox(&dir, true);
+    // A directory where the environment file should be: every read and write fails.
+    let bad = dir.path().join("env-is-a-dir");
+    std::fs::create_dir_all(&bad).unwrap();
+    env.user_env = UserEnv::File(bad);
+    let st = apply_sync_with(&cfg(), &env).expect("models still sync");
+    assert!(st.in_sync, "{st:?}");
+    assert!(!st.desktop_hook.installed);
+    assert!(st.desktop_hook.warning.contains("routing variables"), "{}", st.desktop_hook.warning);
+    let doc: Value = serde_json::from_slice(&std::fs::read(env.default_settings_path()).unwrap()).unwrap();
+    assert_eq!(doc["customModelsConfig"]["customModels"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn routing_classification() {
+    use std::collections::BTreeMap;
+    let m = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+    let base = "http://127.0.0.1:24180";
+    let all = |v: &str| m(&[("CLOUD_CODE_URL", v), ("GOOGLE_GEMINI_BASE_URL", v), ("AICODE_ENDPOINT_URL", v)]);
+    assert_eq!(envhook::classify_routing(&m(&[]), base), "missing");
+    assert_eq!(envhook::classify_routing(&all("http://127.0.0.1:24180/"), base), "gateway");
+    assert_eq!(envhook::classify_routing(&all("http://localhost:9000"), base), "stale");
+    assert_eq!(envhook::classify_routing(&m(&[("CLOUD_CODE_URL", "https://proxy.example")]), base), "custom");
+    assert_eq!(envhook::classify_routing(&m(&[("CLOUD_CODE_URL", base)]), base), "stale", "partly set");
 }
 
 #[test]
@@ -202,7 +234,11 @@ async fn mcp_protocol() {
 fn service_templates_and_errors() {
     assert!(service::systemd_unit("/opt/my app/liftgate").contains("ExecStart=\"/opt/my app/liftgate\" serve"));
     assert!(service::launch_agent_plist("/a&b", "/l").contains("<string>/a&amp;b</string>"));
-    assert!(service::windows_startup_vbs(r#"C:\x "y"\liftgate.exe"#).contains(r#"""C:\x ""y""\liftgate.exe"" serve"#));
+    let vbs = service::windows_startup_vbs(r#"C:\x "y"\liftgate.exe"#);
+    assert!(vbs.contains(r#"exe = "C:\x ""y""\liftgate.exe""#), "{vbs}");
+    assert!(vbs.contains(r#"sh.Run("""" & exe & """ serve", 0, True)"#));
+    assert!(vbs.contains("If code = 0 Or code = 3 Then WScript.Quit"));
+    assert!(!vbs.replace("\r\n", "").contains('\n'), "CRLF line endings");
     let dir = tempfile::tempdir().unwrap();
     let fail = |_: &str, args: &[&str]| if args.contains(&"enable") { Err(("exit status: 1".to_string(), b"Failed to connect to bus".to_vec())) } else { Ok(vec![]) };
     let err = service::install_systemd_user("/bin/liftgate", dir.path(), &fail).unwrap_err().to_string();
@@ -217,4 +253,25 @@ fn service_templates_and_errors() {
 fn strips_legacy_moonagy_hook_block() {
     let text = "export A=1\n\n# >>> moonagy (Antigravity Desktop App integration) >>>\n[ -f \"/h/.config/moonagy/env.sh\" ] && . \"/h/.config/moonagy/env.sh\"\n# <<< moonagy <<<\n\nexport B=2\n";
     assert_eq!(super::envhook::strip_marker_block(text), "export A=1\n\nexport B=2\n");
+}
+
+#[test]
+fn routing_follows_the_gateway_lifetime() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = sandbox(&dir, true);
+    // Not synced yet: starting the gateway routes nothing.
+    assert!(!envhook::resume_desktop_routing(&cfg(), &env).unwrap());
+    assert!(envhook::read_user_env(&env).unwrap().is_empty());
+
+    apply_sync_with(&cfg(), &env).unwrap();
+    envhook::suspend_desktop_routing(&env).unwrap();
+    assert!(envhook::read_user_env(&env).unwrap().is_empty(), "stopped gateway: Antigravity uses its own backend");
+    assert!(envhook::env_script_path(&env).exists(), "the launcher marks that routing is wanted");
+
+    assert!(envhook::resume_desktop_routing(&cfg(), &env).unwrap());
+    assert_eq!(envhook::read_user_env(&env).unwrap().len(), 4);
+
+    // POSIX hooks check /healthz themselves; nothing to do there.
+    let posix = sandbox(&dir, false);
+    assert!(!envhook::resume_desktop_routing(&cfg(), &posix).unwrap());
 }

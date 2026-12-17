@@ -149,18 +149,30 @@ fn new_request_id() -> String {
     format!("req_{}", hex::encode(b))
 }
 
+/// The reasoning effort actually sent upstream, as the protocol mappers send
+/// it (e.g. Codex "ultra" goes out as "max"); empty for non-reasoning models.
 fn resolve_logged_effort(req: &GeminiRequest, t: &ResolvedTarget) -> String {
-    if !t.effort_override.is_empty() {
-        return t.effort_override.clone();
+    if !t.model.reasoning || t.model.thinking.mode.eq_ignore_ascii_case("off") {
+        return String::new();
     }
-    let lvl = req.generation_config.as_ref().and_then(|g| g.thinking_config.as_ref()).map(|t| t.thinking_level.trim().to_lowercase()).unwrap_or_default();
-    if !lvl.is_empty() {
-        return lvl;
+    let mut effort = t.effort_override.clone();
+    if effort.is_empty() {
+        effort = req.generation_config.as_ref().and_then(|g| g.thinking_config.as_ref()).map(|t| t.thinking_level.trim().to_lowercase()).unwrap_or_default();
     }
-    if !t.model.thinking.default_level.is_empty() {
-        return t.model.thinking.default_level.clone();
+    if effort.is_empty() {
+        effort = t.model.thinking.default_level.clone();
     }
-    "high".into()
+    if effort.is_empty() {
+        return "high".into();
+    }
+    if effort.eq_ignore_ascii_case("off") {
+        return String::new();
+    }
+    match t.provider.api.as_str() {
+        "openai-responses" => protocol::responses::map_responses_effort(&effort, &t.model.thinking.efforts),
+        "openai-compatible" => protocol::openai::map_openai_effort(&effort).into(),
+        _ => effort,
+    }
 }
 
 fn route_headers(t: &ResolvedTarget, account_id: &str) -> HeaderMap {

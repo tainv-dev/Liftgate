@@ -74,8 +74,13 @@ pub(crate) fn replace_dir(dst: &Path, fill: impl FnOnce(&Path) -> Result<()>) ->
     if dst.exists()
         && let Err(e) = std::fs::rename(dst, &previous)
     {
+        // A running Antigravity holds the folder (its Studio sidecar runs from
+        // it), but the files themselves can still be overwritten.
+        let res = update_in_place(&stage, dst).with_context(|| format!("replace {} ({e}; close Antigravity if it is running, then retry)", dst.display()));
         let _ = remove_dir_if_exists(&stage);
-        return Err(e).with_context(|| format!("replace {} (close Antigravity if it is running, then retry)", dst.display()));
+        res?;
+        println!("✓ Antigravity is running, so the plugin files were updated in place; restart Antigravity to load them");
+        return Ok(());
     }
     if let Some(dir) = dst.parent() {
         std::fs::create_dir_all(dir)?;
@@ -90,6 +95,31 @@ pub(crate) fn replace_dir(dst: &Path, fill: impl FnOnce(&Path) -> Result<()>) ->
         }
     }
     Ok(())
+}
+
+/// Copies every file of `src` over `dst`, then removes what `src` no longer
+/// has (best effort: a file still open is left for the next install).
+pub(crate) fn update_in_place(src: &Path, dst: &Path) -> Result<()> {
+    copy_dir(src, dst)?;
+    prune_extra(src, dst);
+    Ok(())
+}
+
+fn prune_extra(src: &Path, dst: &Path) {
+    let Ok(entries) = std::fs::read_dir(dst) else { return };
+    for e in entries.flatten() {
+        let (theirs, ours) = (src.join(e.file_name()), e.path());
+        match e.file_type() {
+            Ok(t) if t.is_dir() && theirs.is_dir() => prune_extra(&theirs, &ours),
+            Ok(t) if t.is_dir() => {
+                let _ = std::fs::remove_dir_all(&ours);
+            }
+            Ok(_) if !theirs.exists() => {
+                let _ = std::fs::remove_file(&ours);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn remove_dir_if_exists(p: &Path) -> Result<()> {

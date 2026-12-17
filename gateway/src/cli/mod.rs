@@ -48,6 +48,12 @@ enum Command {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Stop the running gateway (Antigravity then uses its own backend until
+    /// the next `liftgate serve`)
+    Stop {
+        #[command(flatten)]
+        config: ConfigArg,
+    },
     /// Add or update a provider and its models
     AddProvider(provider::AddProviderArgs),
     /// Detect local Ollama / LM Studio / vLLM / llama.cpp runtimes
@@ -69,6 +75,10 @@ enum Command {
         /// Remove liftgate entries from settings.json
         #[arg(long)]
         remove: bool,
+        /// With --remove: only restore Antigravity IDE's own routing; the
+        /// Desktop App and the gateway keep working
+        #[arg(long, requires = "remove")]
+        ide_only: bool,
         /// Unlock Orchestrator/Executor mode (persists; =false disables)
         #[arg(long, num_args = 0..=1, default_missing_value = "true", value_name = "BOOL")]
         unlock_orchestrator: Option<bool>,
@@ -161,18 +171,26 @@ pub fn run() -> i32 {
 
 async fn dispatch(command: Command) -> Result<i32> {
     match command {
-        Command::Serve { config, port } => cmd_serve(config, port).await?,
+        Command::Serve { config, port } => return cmd_serve(config, port).await,
+        Command::Stop { config } => return cmd_stop(config).await,
         Command::AddProvider(a) => provider::cmd_add_provider(a)?,
         Command::DetectLocal(a) => provider::cmd_detect_local(a).await?,
         Command::TestTools(a) => provider::cmd_test_tools(a).await?,
         Command::Chatgpt(a) => chatgpt::cmd_chatgpt(a).await?,
         Command::Agy { args } => return cmd_agy(args).await,
-        Command::SyncAntigravity { config, remove, unlock_orchestrator } => cmd_sync(config, remove, unlock_orchestrator).await?,
+        Command::SyncAntigravity { config, remove, ide_only, unlock_orchestrator } => cmd_sync(config, remove, ide_only, unlock_orchestrator).await?,
         Command::Status { config } => cmd_status(config).await?,
         Command::Doctor { config, json } => cmd_doctor(config, json).await?,
         Command::Install { sync, unlock_orchestrator } => cmd_install(sync, unlock_orchestrator)?,
         Command::InstallPlugin { source } => plugin::cmd_install_plugin(source)?,
-        Command::Uninstall { keep_settings, purge } => cmd_uninstall(keep_settings, purge)?,
+        Command::Uninstall { keep_settings, purge } => {
+            // Read before --purge deletes the vault.
+            let base = Store::new(None).map(|s| antigravity::endpoint_base(&s.get())).ok();
+            cmd_uninstall(keep_settings, purge)?;
+            if let Some(base) = base {
+                stop_gateway_quietly(&base).await;
+            }
+        }
         Command::Mcp { config } => antigravity::mcp::run_mcp_server(&antigravity::endpoint_base(&config.open()?.get())).await?,
         Command::Hook { args } => cmd_hook(&args),
     }
@@ -209,7 +227,7 @@ async fn shutdown_signal() {
     }
 }
 
-async fn cmd_serve(config: ConfigArg, port: Option<u16>) -> Result<()> {
+async fn cmd_serve(config: ConfigArg, port: Option<u16>) -> Result<i32> {
     let store = config.open()?;
     if let Some(p) = port.filter(|p| *p > 0) {
         store
@@ -220,22 +238,90 @@ async fn cmd_serve(config: ConfigArg, port: Option<u16>) -> Result<()> {
             .with_context(|| format!("apply --port {p}"))?;
     }
     let tel = telemetry::Store::new(Some(config::default_data_dir()?));
-    let state = server::AppState::new(store.clone(), tel.clone(), HostEnv::detect()?);
+    let env = HostEnv::detect()?;
+    let state = server::AppState::new(store.clone(), tel.clone(), env.clone());
     let addr = state.listen_addr();
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(l) => l,
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && gateway_online(&format!("http://{addr}")).await => {
+            // The startup launcher reads this code: another Liftgate already serves.
+            eprintln!("liftgate is already running at http://{addr}");
+            return Ok(EXIT_ALREADY_RUNNING);
+        }
+        Err(e) => bail!("listen on {addr}: {e}"),
+    };
+    // While the gateway runs, the User environment routes Antigravity to it.
+    let routed = match antigravity::resume_desktop_routing(&store.get(), &env) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("! Could not route Antigravity through Liftgate: {e:#}");
+            false
+        }
+    };
     println!("liftgate v{VERSION} listening on http://{addr}");
     println!("  Liftgate Studio : Open the Liftgate Studio panel in Antigravity");
     println!("  Gemini Proxy   : http://{addr}/v1beta/models");
     println!("  Config Vault   : {}", store.path().display());
-    let res = server::serve(state, shutdown_signal()).await;
+    let res = server::serve_on(listener, state, shutdown_signal()).await;
     tel.flush();
-    res
+    if routed && let Err(e) = antigravity::suspend_desktop_routing(&env) {
+        eprintln!("! Could not restore Antigravity's own routing: {e:#}");
+    }
+    res.map(|()| 0)
 }
 
-async fn cmd_sync(config: ConfigArg, remove: bool, unlock: Option<bool>) -> Result<()> {
+/// `liftgate serve` exit code when another gateway already holds the port.
+const EXIT_ALREADY_RUNNING: i32 = 3;
+
+async fn gateway_online(base: &str) -> bool {
+    gateway_client(Duration::from_secs(2)).get(format!("{base}/healthz")).send().await.is_ok_and(|r| r.status().is_success())
+}
+
+/// Best effort: asks a running gateway to stop (after `uninstall` removed the
+/// launcher that would otherwise restart it).
+async fn stop_gateway_quietly(base: &str) {
+    if !gateway_online(base).await {
+        return;
+    }
+    let sent = gateway_client(Duration::from_secs(5)).post(format!("{base}/api/v1/shutdown")).header("content-type", "application/json").body("{}").send().await;
+    if sent.is_ok_and(|r| r.status().is_success()) {
+        println!("✓ Stopped the running gateway");
+    }
+}
+
+async fn cmd_stop(config: ConfigArg) -> Result<i32> {
+    let base = antigravity::endpoint_base(&config.open()?.get());
+    if !gateway_online(&base).await {
+        println!("liftgate is not running at {base}.");
+        return Ok(0);
+    }
+    let r = gateway_client(Duration::from_secs(5)).post(format!("{base}/api/v1/shutdown")).header("content-type", "application/json").body("{}").send().await.context("ask the gateway to stop")?;
+    if !r.status().is_success() {
+        bail!("the gateway refused to stop: HTTP {} (builds before 2.0.2 have no stop endpoint)", r.status());
+    }
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if !gateway_online(&base).await {
+            println!("✓ Stopped liftgate at {base}.");
+            return Ok(0);
+        }
+    }
+    bail!("the gateway at {base} did not stop within 10s")
+}
+
+async fn cmd_sync(config: ConfigArg, remove: bool, ide_only: bool, unlock: Option<bool>) -> Result<()> {
     let store = config.open()?;
     if remove {
         if unlock.is_some() {
             eprintln!("! Ignoring --unlock-orchestrator because --remove was specified; the setting is unchanged.");
+        }
+        if ide_only {
+            let st = antigravity::remove_ide_sync(&store.get())?;
+            match st.settings_path.is_empty() {
+                true => println!("Antigravity IDE not found; nothing to remove."),
+                false => println!("Restored Antigravity IDE's default routing in {} (the Desktop App is unchanged).", st.settings_path),
+            }
+            return Ok(());
         }
         let st = antigravity::remove_sync(&store.get())?;
         println!("Removed liftgate models from {} (Google OAuth untouched).", st.settings_path);
@@ -373,6 +459,22 @@ async fn cmd_doctor(config: ConfigArg, json_out: bool) -> Result<()> {
     }
     println!("[ChatGPT OAuth]    {} account(s) saved", accounts.len());
     println!("[Antigravity App]  {} (inSync={}, synced={}, pending={})", st.settings_path, st.in_sync, st.synced_keys.len(), st.pending_keys.len());
+    let dh = &st.desktop_hook;
+    if cfg!(windows) {
+        let line = match dh.routing.as_str() {
+            "gateway" => format!("✓ User environment points Antigravity at {}", antigravity::endpoint_base(&cfg)),
+            "custom" => "! CLOUD_CODE_URL is your own value; Antigravity is not routed through Liftgate".to_string(),
+            "stale" => "! Routing variables point at another port (run `liftgate sync-antigravity`)".to_string(),
+            "missing" => "- Not set (run `liftgate sync-antigravity`)".to_string(),
+            other => format!("? {other}"),
+        };
+        println!("[Desktop Routing]  {line}");
+    } else {
+        println!("[Desktop Hook]     {} (installed={})", dh.rc_file, dh.installed);
+    }
+    if !dh.warning.is_empty() {
+        println!("  ! {}", dh.warning);
+    }
     let ide = serde_json::to_value(&st.ide).unwrap_or(Value::Null);
     if ide["installed"].as_bool().unwrap_or(false) {
         println!("[Antigravity IDE]  {} (inSync={})", ide["settingsPath"].as_str().unwrap_or(""), ide["inSync"].as_bool().unwrap_or(false));

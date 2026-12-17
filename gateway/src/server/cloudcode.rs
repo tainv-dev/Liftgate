@@ -332,6 +332,7 @@ pub(crate) fn model_alias(m: &ModelConfig) -> String {
     if m.alias.is_empty() { m.id.to_lowercase() } else { m.alias.clone() }
 }
 
+#[derive(Clone)]
 struct LevelSpec {
     suffix: &'static str,
     display: &'static str,
@@ -476,6 +477,37 @@ fn first_orchestrator_model(cfg: &Config) -> Option<&ModelConfig> {
 
 /// Injects enabled Liftgate models into Antigravity's FetchAvailableModels
 /// response so they appear beside native models in the picker.
+/// The level a group selects by default: the model's own default when
+/// offered, else High, else the first level.
+fn preferred_suffix(m: &ModelConfig, levels: &[LevelSpec]) -> &'static str {
+    let want = m.thinking.default_level.trim().to_lowercase();
+    levels.iter().find(|l| l.suffix == want).or_else(|| levels.iter().find(|l| l.suffix == "high")).map_or("", |l| l.suffix)
+}
+
+/// Thinking levels the model picker cannot show because the enabled models
+/// need more than the 32 catalog slots (assuming Antigravity uses none of
+/// them): `[{"model": "...", "hidden": ["low", ...]}]`, empty when all fit.
+pub(crate) fn picker_hidden_levels(cfg: &Config) -> Vec<Value> {
+    let entries: Vec<(&ModelConfig, Vec<LevelSpec>)> =
+        cfg.providers.iter().filter(|p| p.enabled).flat_map(|p| p.models.iter().filter(|m| m.enabled)).map(|m| (m, if m.reasoning { pick_display_levels(m) } else { vec![] })).collect();
+    let budget = ((LAST_SLOT - FIRST_SLOT + 1) as usize).saturating_sub(usize::from(cfg.antigravity.unlock_orchestrator && first_orchestrator_model(cfg).is_some()));
+    let shares = share_slots(&entries.iter().map(|(_, l)| l.len().max(1)).collect::<Vec<_>>(), budget);
+    let mut out = vec![];
+    for ((m, all), share) in entries.into_iter().zip(shares) {
+        let display = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
+        if share == 0 {
+            out.push(json!({"model": display, "hidden": ["all"]}));
+            continue;
+        }
+        let kept: Vec<&str> = keep_levels_near(all.clone(), preferred_suffix(m, &all), share).iter().map(|l| l.suffix).collect();
+        let hidden: Vec<&str> = all.iter().map(|l| l.suffix).filter(|s| !kept.contains(s)).collect();
+        if !hidden.is_empty() {
+            out.push(json!({"model": display, "hidden": hidden}));
+        }
+    }
+    out
+}
+
 pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Config) {
     if !doc.get("models").is_some_and(Value::is_object) {
         doc.insert("models".into(), Value::Object(Map::new()));
@@ -506,10 +538,7 @@ pub(crate) fn inject_models_into_catalog(doc: &mut Map<String, Value>, cfg: &Con
         }
         let display = if m.name.is_empty() { m.id.clone() } else { m.name.clone() };
         let base_key = format!("liftgate/{}", model_alias(m));
-        // Default: the model's own default level when offered, else High,
-        // else the first level.
-        let want = m.thinking.default_level.trim().to_lowercase();
-        let preferred = all_levels.iter().find(|l| l.suffix == want).or_else(|| all_levels.iter().find(|l| l.suffix == "high")).map_or("", |l| l.suffix);
+        let preferred = preferred_suffix(m, &all_levels);
         let levels = keep_levels_near(all_levels, preferred, share);
         if levels.len() > 1 {
             let (mut group_levels, mut others) = (vec![], vec![]);

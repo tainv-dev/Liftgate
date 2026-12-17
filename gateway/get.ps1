@@ -29,6 +29,22 @@ if ($env:LIFTGATE_VERSION) {
 }
 $Asset = "liftgate-windows-$Arch.exe"
 
+# A running gateway locks its executable. Stop it cleanly (this also hands
+# Antigravity its own backend back until the new one starts), then move the
+# old file aside: Antigravity's `liftgate mcp` processes may still hold it.
+function Stop-LiftgateGateway([string]$Exe) {
+    if (-not (Test-Path $Exe)) { return }
+    # Builds before 2.0.2 reject `stop` on stderr; never let that abort the install.
+    try { & $Exe stop *> $null } catch { }
+    # Builds before 2.0.2 have no `stop`: end only their `serve` processes.
+    Get-CimInstance Win32_Process -Filter "Name = 'liftgate.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -eq $Exe -and $_.CommandLine -match '\sserve(\s|$)' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300
+    Get-ChildItem -Path "$Exe.old-*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Move-Item -Force $Exe "$Exe.old-$([DateTime]::Now.Ticks)"
+}
+
 Write-Host "==> Installing liftgate ($Tag, windows/$Arch)..."
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 $Tmp = Join-Path $env:TEMP "liftgate-download.exe"
@@ -70,6 +86,7 @@ try {
         if ($Actual -ne $Expected) { throw "Checksum mismatch for $Asset - aborting." }
         Write-Host "Checksum verified"
     }
+    Stop-LiftgateGateway $BinPath
     Move-Item -Force $Tmp $BinPath
     Write-Host "Downloaded release binary: $BinPath"
 } catch {

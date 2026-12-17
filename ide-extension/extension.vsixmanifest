@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Language="en-US" Id="liftgate-ide" Version="1.0.0" Publisher="liftgate"/>
+    <Identity Language="en-US" Id="liftgate-ide" Version="1.0.1" Publisher="liftgate"/>
     <DisplayName>Liftgate</DisplayName>
     <Description xml:space="preserve">Control panel for Liftgate local gateway inside Antigravity IDE</Description>
     <Tags>liftgate,liftgate,ai,gateway</Tags>

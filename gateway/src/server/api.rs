@@ -183,6 +183,12 @@ async fn route_request(s: Shared, route: &str, m: Method, req: Request) -> ApiRe
             require(&m, get)?;
             Ok(live_events(&s))
         }
+        "shutdown" => {
+            require(&m, post)?;
+            // notify_one keeps the permit if the server is not waiting yet.
+            s.shutdown.notify_one();
+            Ok(json_resp(StatusCode::OK, json!({"ok": true})))
+        }
         "metrics/reset" => {
             require(&m, post)?;
             s.telemetry.reset();
@@ -268,6 +274,7 @@ fn overview(s: &Shared) -> Response {
             "routing": cfg.routing,
             "guardrails": cfg.guardrails,
             "antigravity": antigravity::get_sync_status(&cfg, &s.env),
+            "pickerHiddenLevels": super::cloudcode::picker_hidden_levels(&cfg),
             "chatgptAccounts": s.siwc.list().unwrap_or_default(),
             "chatgptPool": s.siwc.pool_config().unwrap_or_default(),
             "summary": s.telemetry.summary(60),

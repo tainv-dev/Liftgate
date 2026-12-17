@@ -9,6 +9,8 @@ $StartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 $IdeCli = Join-Path $env:LOCALAPPDATA "Programs\Antigravity IDE\bin\antigravity-ide.cmd"
 
 Write-Host "==> Stopping the gateway..."
+# A clean stop also ends the Startup launcher's restart loop.
+if (Test-Path $BinPath) { try { & $BinPath stop *> $null } catch { } }
 Get-Process -Name liftgate | Where-Object { -not $_.Path -or $_.Path -eq $BinPath } | Stop-Process -Force
 Start-Sleep -Milliseconds 300
 

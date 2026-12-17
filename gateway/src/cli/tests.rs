@@ -133,6 +133,26 @@ fn plugin_replace_swaps_whole_folder() {
 }
 
 #[test]
+fn plugin_update_in_place_overwrites_and_prunes() {
+    let root = tempfile::tempdir().unwrap();
+    let (src, dst) = (root.path().join("new"), root.path().join("old"));
+    std::fs::create_dir_all(src.join("sidecars/studio")).unwrap();
+    std::fs::create_dir_all(dst.join("sidecars/studio")).unwrap();
+    std::fs::create_dir_all(dst.join("gone")).unwrap();
+    std::fs::write(src.join("plugin.json"), "new").unwrap();
+    std::fs::write(src.join("sidecars/studio/main.mjs"), "new").unwrap();
+    std::fs::write(dst.join("plugin.json"), "old").unwrap();
+    std::fs::write(dst.join("sidecars/studio/main.mjs"), "old").unwrap();
+    std::fs::write(dst.join("sidecars/studio/stale.mjs"), "old").unwrap();
+    std::fs::write(dst.join("gone/x"), "old").unwrap();
+    super::plugin::update_in_place(&src, &dst).unwrap();
+    assert_eq!(std::fs::read_to_string(dst.join("plugin.json")).unwrap(), "new");
+    assert_eq!(std::fs::read_to_string(dst.join("sidecars/studio/main.mjs")).unwrap(), "new");
+    assert!(!dst.join("sidecars/studio/stale.mjs").exists());
+    assert!(!dst.join("gone").exists());
+}
+
+#[test]
 fn subscription_models_merge_keeps_user_settings() {
     let mut off = super::chatgpt::subscription_model(&crate::auth::ChatGPTModelInfo { id: "gpt-6-sol".into(), ..Default::default() }, 272_000);
     off.enabled = false;

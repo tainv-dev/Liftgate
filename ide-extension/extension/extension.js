@@ -122,6 +122,7 @@ async function fetchOverview(timeoutMs = 2500) {
       liveModels: Array.isArray(d.models) ? d.models : [],
       health: Array.isArray(d.health) ? d.health : [],
       inFlight: Number(d.inFlight || 0),
+      desktopRouting: Boolean(d.antigravity && d.antigravity.desktopHook && d.antigravity.desktopHook.installed),
     };
   } catch (err) {
     return { online: false, error: String(err && err.message ? err.message : err) };
@@ -185,8 +186,9 @@ async function getDoctorSummary() {
   }
 }
 
-// Routing goes through the IDE's own settings ("jetski.cloudCodeUrl", written
-// by `liftgate sync-antigravity`); nothing is set in the global environment.
+// The IDE is routed through its own settings ("jetski.cloudCodeUrl", written
+// by `liftgate sync-antigravity`). The Desktop App is routed separately (on
+// Windows through the User environment); the master switch leaves it alone.
 const CLOUD_CODE_SETTING = 'jetski.cloudCodeUrl';
 
 function readCloudCodeUrl() {
@@ -204,11 +206,13 @@ async function startGateway() {
   if (!fs.existsSync(BIN_PATH)) throw new Error(`Binary not found: ${BIN_PATH}`);
   const cur = await fetchOverview(1200);
   if (cur.online) return { ok: true, alreadyRunning: true };
-  const child = spawn(BIN_PATH, ['serve'], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
+  // On Windows the Startup launcher restarts the gateway if it crashes.
+  const vbs = process.platform === 'win32' && process.env.APPDATA
+    ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'liftgate.vbs')
+    : '';
+  const child = vbs && fs.existsSync(vbs)
+    ? spawn('wscript.exe', [vbs], { detached: true, stdio: 'ignore', windowsHide: true })
+    : spawn(BIN_PATH, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
   for (let i = 0; i < 20; i += 1) {
     await sleep(250);
@@ -219,7 +223,12 @@ async function startGateway() {
 }
 
 async function stopGateway() {
-  await runExec('taskkill.exe', ['/IM', 'liftgate.exe', '/F'], 8000);
+  // A clean stop also hands Antigravity its own backend back until the next start.
+  const r = await runExec(BIN_PATH, ['stop'], 15000);
+  if (!r.ok) {
+    // Builds before 2.0.2 have no `stop`.
+    await runExec('taskkill.exe', ['/IM', 'liftgate.exe', '/F'], 8000);
+  }
   await sleep(300);
   const probe = await fetchOverview(1000);
   return { ok: !probe.online };
@@ -536,10 +545,20 @@ class LiftgateViewProvider {
               await ensureReady(this.context, true);
               await this.pushState('Liftgate enabled! Gateway & routing are active.');
             } else {
-              // Restore the IDE's default routing before the gateway goes away.
-              if (fs.existsSync(BIN_PATH)) await runExec(BIN_PATH, ['sync-antigravity', '--remove'], 12000);
-              await stopGateway();
-              await this.pushState('Liftgate disabled. Default routing restored.');
+              // Restore only this IDE's default routing: the Desktop App keeps
+              // using Liftgate, so the gateway stays up while it is routed.
+              if (fs.existsSync(BIN_PATH)) {
+                const r = await runExec(BIN_PATH, ['sync-antigravity', '--remove', '--ide-only'], 12000);
+                // Builds before 2.0.2 lack --ide-only.
+                if (!r.ok && /ide-only/.test(r.stderr + r.error)) await runExec(BIN_PATH, ['sync-antigravity', '--remove'], 12000);
+              }
+              const ov = await fetchOverview(1500);
+              if (ov.online && ov.desktopRouting) {
+                await this.pushState('Liftgate disabled for this IDE. The gateway keeps running for the Antigravity App.');
+              } else {
+                await stopGateway();
+                await this.pushState('Liftgate disabled. Default routing restored.');
+              }
             }
             break;
           }

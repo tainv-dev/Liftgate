@@ -66,13 +66,15 @@
    liftgate.exe install-plugin
    liftgate.exe doctor
    ```
-   - `install` writes `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\liftgate.vbs` (runs hidden without a console window) and launches the gateway immediately.
+   - `install` writes `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\liftgate.vbs` (runs hidden without a console window) and launches the gateway immediately. The script restarts the gateway if it crashes; it stops on a clean exit (`liftgate stop`, code 0) or when another gateway already holds the port (code 3).
 3. **Launch Antigravity Desktop via gateway:**
    - `sync-antigravity` generates `%APPDATA%\liftgate\launch-antigravity.cmd`, which automatically checks:
      - `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`
      - `%LOCALAPPDATA%\Antigravity\Antigravity.exe`
      - `%ProgramFiles%\Antigravity\Antigravity.exe`
    - `install --sync` / `sync-antigravity` also write `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL` (`http://127.0.0.1:24180`) and a placeholder `GEMINI_API_KEY` to the User environment, so Antigravity Desktop is routed however it is started. A value the user set (anything but a loopback URL or the placeholder key) is left alone; `--remove` and `uninstall` remove only Liftgate's values. `launch-antigravity.cmd` remains for starting Antigravity by hand.
+   - The variables follow the gateway's lifetime: `liftgate serve` sets them on start when the launcher exists (that is, Antigravity was synced) and removes them on a clean stop. If the gateway crashes three times within a minute of starting, or `liftgate.exe` is missing, `liftgate.vbs` removes them (and `setx` broadcasts the change), so Antigravity falls back to its own backend.
+   - They are written with the registry API (`RegSetValueExW` + `WM_SETTINGCHANGE`), not PowerShell. If that fails, the sync still writes Antigravity's settings and reports a warning (`liftgate doctor`, Studio).
    - Antigravity IDE needs no launcher: `jetski.cloudCodeUrl` and `codeiumDev.languageServerEnv` in its `settings.json` carry the routing.
 
 ---

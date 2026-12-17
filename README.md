@@ -54,14 +54,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
 This does the following:
 
 - Builds `liftgate.exe` into `%LOCALAPPDATA%\liftgate\bin`.
-- Starts the gateway at sign-in (`Startup\liftgate.vbs`).
+- Starts the gateway at sign-in (`Startup\liftgate.vbs`) and restarts it if it crashes.
 - Syncs your models into Antigravity.
 - Installs the Liftgate Studio plugin and the IDE extension.
 - Points Antigravity at the gateway through your User environment (`CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL`, and a placeholder `GEMINI_API_KEY`), as MoonAGY did.
 
 Then restart Antigravity the way you always do (taskbar, desktop or Start Menu); no special shortcut is needed. Values you set yourself for these variables are never overwritten, and `liftgate uninstall` removes only the ones Liftgate wrote. Antigravity IDE reads its routing from its own settings.
 
-> Because the variables are user-wide, other programs that read them (for example the Gemini CLI) also go through Liftgate while it is installed.
+The variables are set only while the gateway runs. `liftgate stop` removes them, so Antigravity started afterwards uses its own backend; the next `liftgate serve` (or sign-in) sets them again. If the gateway keeps crashing on start, or `liftgate.exe` is deleted without `liftgate uninstall`, the sign-in launcher removes them too.
+
+> Because the variables are user-wide, other programs that read them also see them while the gateway runs. Programs that use `GOOGLE_GEMINI_BASE_URL` (for example the Gemini CLI) go through Liftgate. Programs that read only `GEMINI_API_KEY` get the placeholder `liftgate-local`, which Google rejects. If you have your own Gemini API key, set `GEMINI_API_KEY` to it: Liftgate keeps it and Antigravity still works.
 
 > Run the installer from a normal PowerShell or Windows Terminal window. Some packaged apps (for example terminals inside Microsoft Store apps) redirect writes to `AppData` into a private folder. If you install from one of those, Windows cannot find `liftgate.exe` at sign-in.
 
@@ -76,7 +78,7 @@ On Linux the gateway runs as a systemd user service; on macOS it runs as a Launc
 
 ### Prebuilt binaries
 
-Prebuilt binaries are published once a release is tagged. Then you can install without a toolchain:
+Install or update without a toolchain from the [latest release](https://github.com/tainguyenwork9/Liftgate/releases/latest). The script checks the SHA-256 checksum and can update a running Liftgate:
 
 ```powershell
 irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
@@ -144,13 +146,13 @@ Liftgate does not route Claude Pro or Max subscriptions (or Claude Code logins) 
 
 | Command | What it does |
 |---|---|
-| `liftgate serve` | Run the gateway on `127.0.0.1:24180` |
+| `liftgate serve` / `liftgate stop` | Run the gateway on `127.0.0.1:24180`, or stop it |
 | `liftgate add-provider` | Add or update a provider and its models |
 | `liftgate detect-local [--add] [--sync]` | Find Ollama, LM Studio, vLLM and llama.cpp on this machine |
 | `liftgate test-tools --provider <id>` | Check that a model handles Antigravity's tool calls |
 | `liftgate chatgpt <login\|import-codex\|status\|models\|usage\|pool\|enable\|disable\|reset-cooldown\|use\|logout>` | Manage ChatGPT accounts, quotas, rotation and models |
 | `liftgate agy [--model …]` | Start an `agy` CLI session that goes through Liftgate |
-| `liftgate sync-antigravity [--remove] [--unlock-orchestrator]` | Add or remove Liftgate in Antigravity App, IDE and CLI |
+| `liftgate sync-antigravity [--remove [--ide-only]] [--unlock-orchestrator]` | Add or remove Liftgate in Antigravity App, IDE and CLI (`--ide-only`: only the IDE) |
 | `liftgate status` / `liftgate doctor` | Show live status, or run the full health check |
 | `liftgate install` / `liftgate uninstall [--purge]` | Install or remove the background service and integration |
 | `liftgate install-plugin` | Install or update the Liftgate Studio plugin |
@@ -175,6 +177,8 @@ Once it is on:
 
 - **"Windows Script Host … liftgate.vbs … The system cannot find the file specified" at sign-in.** Windows cannot see `liftgate.exe`. This usually means it was installed from a packaged app's terminal. Run the installer again from a normal PowerShell window.
 - **A model is missing from the picker.** Check that it is switched on in Studio's **Models** tab, then click the refresh icon at the top of Antigravity's model picker.
+- **A thinking level is missing from the picker.** Antigravity has 32 slots for custom models. With many models enabled, Liftgate leaves out the levels furthest from each model's default, and Studio's **Sync** panel lists them. Switch off models you do not use.
+- **Antigravity cannot reach its backend.** Run `liftgate doctor`. If the gateway is offline, start it with `liftgate serve`, or run `liftgate stop` so Antigravity uses its own backend, then restart Antigravity.
 - **Anything else.** Run `liftgate doctor`. It checks the config, ChatGPT accounts and Antigravity sync, and sends a short test request to each provider. The output never shows API keys or tokens, so it is safe to paste into an issue.
 
 ## How it works

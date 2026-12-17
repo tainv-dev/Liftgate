@@ -1966,7 +1966,8 @@ function getPendingSyncSummary() {
   const agy = state.overview?.antigravity || {};
   if (!provs.length) return { pending: false, detail: '' };
   const pendingCount = (agy.pendingKeys || []).length;
-  const hookOk = agy.desktopHook?.installed;
+  // Windows keeps a CLOUD_CODE_URL the user set; Apply cannot change that.
+  const hookOk = agy.desktopHook?.installed || agy.desktopHook?.routing === 'custom';
   const idePending = !!(agy.ide?.installed && !agy.ide?.inSync);
   if (pendingCount === 0 && hookOk && !idePending) return { pending: false, detail: '' };
   const parts = [];
@@ -3447,7 +3448,11 @@ function renderIntegration() {
   const ide = agy.ide || {};
   const syncedLen = (agy.syncedKeys || []).length;
   const pendingLen = (agy.pendingKeys || []).length;
-  const dBadge = dh.installed ? '<span class="badge b-ok">Desktop hook active</span>' : '<span class="badge b-warn">Desktop hook inactive</span>';
+  const dBadge = dh.installed
+    ? '<span class="badge b-ok">Desktop routing active</span>'
+    : dh.routing === 'custom'
+      ? '<span class="badge b-warn">Your own CLOUD_CODE_URL kept</span>'
+      : '<span class="badge b-warn">Desktop routing inactive</span>';
   const cBadge = pendingLen === 0 && syncedLen > 0
     ? '<span class="badge b-ok">CLI: ' + syncedLen + ' synced</span>'
     : '<span class="badge b-warn">CLI: ' + pendingLen + ' pending</span>';
@@ -3457,10 +3462,26 @@ function renderIntegration() {
   $('#sync-status-box').innerHTML =
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' + dBadge + cBadge + iBadge + '</div>' +
     '<div class="mut">Hook: <code>' + esc(dh.rcFile || dh.envFile || '—') + '</code></div>' +
+    (dh.routing === 'custom' ? '<div class="mut">CLOUD_CODE_URL in your User environment points elsewhere, so Antigravity is not routed through Liftgate. Clear it to let Liftgate set it.</div>' : '') +
+    (dh.routing === 'stale' ? '<div class="mut">The routing variables point at another port. Click Apply to update them.</div>' : '') +
+    (dh.warning ? '<div class="mut" style="color:var(--by-warning)">' + esc(dh.warning) + '</div>' : '') +
+    pickerHiddenNote(state.overview.pickerHiddenLevels) +
     '<div class="mut">Settings: <code>' + esc(agy.settingsPath || '—') + '</code>' + (agy.backupExists ? ' · .liftgate.bak present' : '') + '</div>' +
     (ide.installed ? '<div class="mut">IDE: <code>' + esc(ide.settingsPath || '—') + '</code>' + (ide.backupExists ? ' · .liftgate.bak present' : '') + (ide.note ? ' · ' + esc(ide.note) : '') + '</div>' : '') +
     '<div class="mut" style="margin-top:6px;">Native Google, Claude, and GPT models stay untouched; only Liftgate entries are appended. If newly synced models do not appear, restart Antigravity.</div>';
   $('#agy-snippet').textContent = JSON.stringify({ modelProvider: 'gemini', customModelsConfig: { customModels: agy.snippet || [] } }, null, 2);
+}
+
+// Antigravity has 32 catalog slots for custom models; with many models enabled
+// the levels furthest from each model's default are left out of the picker.
+function pickerHiddenNote(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  const items = list.map((h) => {
+    const lv = Array.isArray(h.hidden) ? h.hidden : [];
+    return esc(h.model) + ' (' + (lv.includes('all') ? 'not shown' : esc(lv.join(', '))) + ')';
+  });
+  return '<div class="mut" style="color:var(--by-warning)">The model picker has 32 slots, so some thinking levels are left out: ' +
+    items.join('; ') + '. Disable models you do not use to show every level.</div>';
 }
 
 /* ---------- Save, Sync & Probes ---------- */

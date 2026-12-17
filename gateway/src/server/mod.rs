@@ -30,6 +30,8 @@ pub struct AppState {
     pub started_at: Instant,
     /// Host paths for Antigravity settings sync (sandboxed in tests).
     pub env: crate::antigravity::HostEnv,
+    /// Fired by `POST /api/v1/shutdown` (`liftgate stop`).
+    pub shutdown: Arc<tokio::sync::Notify>,
     header_timeout: Duration,
 }
 
@@ -81,6 +83,7 @@ impl AppState {
             cloud_code: cloudcode::CloudCodeClient::new(),
             started_at: Instant::now(),
             env,
+            shutdown: Arc::new(tokio::sync::Notify::new()),
             header_timeout,
         })
     }
@@ -115,11 +118,17 @@ pub fn router(state: Shared) -> axum::Router {
     axum::Router::new().fallback(dispatch).with_state(state)
 }
 
-/// Serves until the shutdown future resolves.
-pub async fn serve(state: Shared, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
-    let addr = state.listen_addr();
-    let listener = tokio::net::TcpListener::bind(&addr).await.map_err(|e| anyhow::anyhow!("listen on {addr}: {e}"))?;
-    axum::serve(listener, router(state)).with_graceful_shutdown(shutdown).await?;
+/// Serves on a bound listener until the shutdown future resolves or
+/// `POST /api/v1/shutdown` arrives.
+pub async fn serve_on(listener: tokio::net::TcpListener, state: Shared, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+    let notify = state.shutdown.clone();
+    let stop = async move {
+        tokio::select! {
+            _ = shutdown => {}
+            _ = notify.notified() => {}
+        }
+    };
+    axum::serve(listener, router(state)).with_graceful_shutdown(stop).await?;
     Ok(())
 }
 

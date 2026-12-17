@@ -4,6 +4,47 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
+## [2.0.2] - 2026-12-18
+
+### Added
+- `liftgate stop` stops the gateway cleanly (`POST /api/v1/shutdown`, same
+  loopback and cross-site checks as the rest of the admin API).
+  `liftgate uninstall` now also stops a running gateway.
+- `sync-antigravity --remove --ide-only` restores only Antigravity IDE's
+  routing.
+- Studio's Sync panel lists thinking levels the model picker cannot show
+  when the enabled models need more than its 32 slots.
+- `liftgate doctor` shows where the Windows routing variables point.
+
+### Changed
+- **Windows routing follows the gateway's lifetime.** `liftgate serve` sets the
+  routing variables when it starts (if Antigravity was synced) and removes them
+  when it stops cleanly, so Antigravity started while Liftgate is stopped uses
+  its own backend. The sign-in launcher restarts a crashed gateway; if it keeps
+  crashing on start, or `liftgate.exe` was deleted without `liftgate
+  uninstall`, the launcher removes the variables.
+- The routing variables are written through the registry API instead of
+  PowerShell, and a failure there is reported as a warning: the models are
+  still synced into Antigravity's settings.
+- The IDE extension (1.0.1)'s master switch restores only the IDE's routing,
+  and keeps the gateway running while the Desktop App uses it. Stopping the
+  gateway from the extension no longer kills `liftgate mcp` processes, and
+  starting it goes through the sign-in launcher so crashes are restarted.
+- Usage records the reasoning effort actually sent (e.g. `max` when Ultra was
+  picked), and none for models without reasoning.
+- Releases: one platform's build failure no longer blocks the release (the
+  others are published and the missing one is noted), both macOS binaries are
+  built on one runner, and the workflows use the Node 24 versions of their
+  actions.
+
+### Fixed
+- `get.ps1` and `install.ps1` could not replace `liftgate.exe` while the
+  gateway or Antigravity's `liftgate mcp` was running. They now stop the
+  gateway cleanly and move the old file aside.
+- `install-plugin` failed while Antigravity was running (its Studio sidecar
+  holds the plugin folder). It now updates the files in place and asks for a
+  restart of Antigravity.
+
 ## [2.0.1] - 2026-12-18
 
 ### Changed
@@ -176,6 +217,7 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
   translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
   injection, loopback-only security model.
 
+[2.0.2]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/tainguyenwork9/Liftgate/releases/tag/v2.0.0
 [1.3.0]: https://moonio.vn/moonagy/compare/v1.2.0...v1.3.0

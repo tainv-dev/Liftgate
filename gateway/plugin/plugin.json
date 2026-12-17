@@ -1,6 +1,6 @@
 {
   "name": "liftgate",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Self-contained Liftgate Studio sidecar inside Antigravity (Anthropic Messages, OpenAI Chat Completions & Responses API, local runtimes, ChatGPT Subscription OAuth, Orchestrator & Executor routing, guardrails, and live telemetry) plus read-only MCP tools.",
   "mcpConfig": "./mcp_config.json"
 }

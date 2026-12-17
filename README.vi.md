@@ -58,14 +58,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
 Script này làm các việc sau:
 
 - Build `liftgate.exe` vào `%LOCALAPPDATA%\liftgate\bin`.
-- Cho gateway tự chạy khi đăng nhập (`Startup\liftgate.vbs`).
+- Cho gateway tự chạy khi đăng nhập (`Startup\liftgate.vbs`) và tự chạy lại nếu nó bị crash.
 - Đồng bộ model vào Antigravity.
 - Cài plugin Liftgate Studio và extension cho IDE.
 - Trỏ Antigravity vào gateway qua biến môi trường User (`CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL` và một `GEMINI_API_KEY` giữ chỗ), giống MoonAGY.
 
 Sau đó mở lại Antigravity như bình thường (taskbar, desktop hoặc Start Menu), không cần shortcut riêng. Nếu bạn đã tự đặt giá trị cho các biến này thì Liftgate không ghi đè, và `liftgate uninstall` chỉ xoá những biến do Liftgate ghi. Antigravity IDE đọc cấu hình định tuyến từ settings của nó.
 
-> Vì là biến cho cả tài khoản, các chương trình khác đọc chúng (ví dụ Gemini CLI) cũng sẽ đi qua Liftgate khi Liftgate còn được cài.
+Các biến này chỉ được đặt khi gateway đang chạy. `liftgate stop` xoá chúng, nên Antigravity mở sau đó dùng backend gốc của nó; lần `liftgate serve` tiếp theo (hoặc lần đăng nhập sau) sẽ đặt lại. Nếu gateway cứ crash ngay khi khởi động, hoặc `liftgate.exe` bị xoá mà không chạy `liftgate uninstall`, script lúc đăng nhập cũng xoá chúng.
+
+> Vì là biến cho cả tài khoản, các chương trình khác cũng thấy chúng khi gateway đang chạy. Chương trình dùng `GOOGLE_GEMINI_BASE_URL` (ví dụ Gemini CLI) sẽ đi qua Liftgate. Chương trình chỉ đọc `GEMINI_API_KEY` sẽ nhận khoá giữ chỗ `liftgate-local` và bị Google từ chối. Nếu bạn có khoá Gemini API riêng, hãy đặt `GEMINI_API_KEY` bằng khoá đó: Liftgate giữ nguyên và Antigravity vẫn chạy.
 
 > Hãy chạy bộ cài trong cửa sổ PowerShell hoặc Windows Terminal bình thường. Một số app dạng gói (ví dụ terminal nằm bên trong app tải từ Microsoft Store) chuyển mọi file ghi vào `AppData` sang một thư mục riêng. Nếu cài từ đó, lúc đăng nhập Windows sẽ không tìm thấy `liftgate.exe`.
 
@@ -80,7 +82,7 @@ Trên Linux, gateway chạy dưới dạng systemd user service; trên macOS, d�
 
 ### Bản dựng sẵn
 
-Bản dựng sẵn sẽ có khi phát hành bản đầu tiên (gắn tag). Lúc đó có thể cài mà không cần Rust:
+Cài hoặc cập nhật mà không cần Rust, từ [bản phát hành mới nhất](https://github.com/tainguyenwork9/Liftgate/releases/latest). Script kiểm tra mã SHA-256 và cập nhật được cả khi Liftgate đang chạy:
 
 ```powershell
 irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
@@ -148,13 +150,13 @@ Liftgate không đưa gói Claude Pro hay Max (hoặc tài khoản Claude Code) 
 
 | Lệnh | Tác dụng |
 |---|---|
-| `liftgate serve` | Chạy gateway tại `127.0.0.1:24180` |
+| `liftgate serve` / `liftgate stop` | Chạy gateway tại `127.0.0.1:24180`, hoặc dừng nó |
 | `liftgate add-provider` | Thêm hoặc cập nhật provider và model |
 | `liftgate detect-local [--add] [--sync]` | Tìm Ollama, LM Studio, vLLM, llama.cpp trên máy |
 | `liftgate test-tools --provider <id>` | Kiểm tra model xử lý được lệnh gọi tool của Antigravity |
 | `liftgate chatgpt <login\|import-codex\|status\|models\|usage\|pool\|enable\|disable\|reset-cooldown\|use\|logout>` | Quản lý tài khoản ChatGPT, quota, xoay vòng và model |
 | `liftgate agy [--model …]` | Mở phiên `agy` CLI đi qua Liftgate |
-| `liftgate sync-antigravity [--remove] [--unlock-orchestrator]` | Thêm hoặc gỡ Liftgate khỏi Antigravity App, IDE và CLI |
+| `liftgate sync-antigravity [--remove [--ide-only]] [--unlock-orchestrator]` | Thêm hoặc gỡ Liftgate khỏi Antigravity App, IDE và CLI (`--ide-only`: chỉ IDE) |
 | `liftgate status` / `liftgate doctor` | Xem trạng thái, hoặc chạy kiểm tra toàn bộ |
 | `liftgate install` / `liftgate uninstall [--purge]` | Cài hoặc gỡ dịch vụ nền và phần tích hợp |
 | `liftgate install-plugin` | Cài hoặc cập nhật plugin Liftgate Studio |
@@ -179,6 +181,8 @@ Khi đã bật:
 
 - **Lúc đăng nhập báo "Windows Script Host … liftgate.vbs … The system cannot find the file specified".** Windows không thấy `liftgate.exe`, thường do đã cài từ terminal nằm trong một app dạng gói. Hãy chạy lại bộ cài trong cửa sổ PowerShell bình thường.
 - **Thiếu model trong bảng chọn.** Kiểm tra model đang bật ở tab **Models** của Studio, rồi bấm biểu tượng làm mới ở đầu bảng chọn model của Antigravity.
+- **Thiếu mức suy luận trong bảng chọn.** Antigravity chỉ có 32 ô cho model tuỳ chỉnh. Khi bật nhiều model, Liftgate bỏ bớt các mức xa mức mặc định nhất của từng model, và khung **Sync** trong Studio liệt kê các mức bị bỏ. Hãy tắt những model không dùng.
+- **Antigravity không kết nối được backend.** Chạy `liftgate doctor`. Nếu gateway đang tắt, chạy `liftgate serve`, hoặc chạy `liftgate stop` để Antigravity dùng backend gốc, rồi mở lại Antigravity.
 - **Lỗi khác.** Chạy `liftgate doctor`. Lệnh này kiểm tra config, tài khoản ChatGPT, việc đồng bộ Antigravity, và gửi một request thử ngắn tới từng provider. Kết quả không bao giờ hiện API key hay token, nên có thể dán thẳng vào issue.
 
 ## Cách hoạt động

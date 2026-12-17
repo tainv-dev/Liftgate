@@ -215,11 +215,75 @@ fn windows_startup_path(file: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(appdata).join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Startup").join(file))
 }
 
+/// The Windows Startup launcher: keeps `liftgate serve` running and, when it
+/// cannot (Liftgate deleted without `liftgate uninstall`, or crashing on
+/// start), gives Antigravity its own backend back.
 pub(crate) fn windows_startup_vbs(abs_bin: &str) -> String {
-    format!(
-        "' Started by `liftgate install`; remove with `liftgate uninstall`.\r\nSet WshShell = CreateObject(\"WScript.Shell\")\r\nWshShell.Run \"\"\"{}\"\" serve\", 0, False\r\n",
-        abs_bin.replace('"', "\"\"")
-    )
+    const TEMPLATE: &str = r#"' Started by `liftgate install`; remove with `liftgate uninstall`.
+' Keeps the Liftgate gateway running. If it cannot run, the Antigravity
+' routing variables are removed so Antigravity uses its own backend again.
+Option Explicit
+Dim sh, fso, exe, quick, started, code
+Set sh = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+exe = "__EXE__"
+quick = 0
+Do
+  If Not fso.FileExists(exe) Then
+    RestoreAntigravity
+    On Error Resume Next
+    fso.DeleteFile WScript.ScriptFullName, True
+    WScript.Quit
+  End If
+  started = Now
+  code = sh.Run("""" & exe & """ serve", 0, True)
+  ' 0: stopped on purpose (liftgate stop); 3: another gateway already runs.
+  If code = 0 Or code = 3 Then WScript.Quit
+  If DateDiff("s", started, Now) < 60 Then quick = quick + 1 Else quick = 0
+  If quick >= 3 Then
+    RestoreAntigravity
+    WScript.Quit
+  End If
+  WScript.Sleep 3000
+Loop
+
+Function IsLoopback(v)
+  Dim p, rest
+  IsLoopback = False
+  For Each p In Array("http://127.0.0.1:", "http://localhost:")
+    If LCase(Left(v, Len(p))) = p Then
+      rest = Mid(v, Len(p) + 1)
+      If Right(rest, 1) = "/" Then rest = Left(rest, Len(rest) - 1)
+      If Len(rest) > 0 And IsNumeric(rest) And InStr(rest, ".") = 0 Then IsLoopback = True
+    End If
+  Next
+End Function
+
+' Removes only Liftgate's values, then has setx broadcast the change so
+' programs started from now on see it.
+Sub RestoreAntigravity()
+  Dim env, k, v, changed
+  Set env = sh.Environment("USER")
+  changed = False
+  For Each k In Array("CLOUD_CODE_URL", "GOOGLE_GEMINI_BASE_URL", "AICODE_ENDPOINT_URL")
+    v = Trim(env(k))
+    If v <> "" And IsLoopback(v) Then
+      env.Remove k
+      changed = True
+    End If
+  Next
+  v = env("GEMINI_API_KEY")
+  If v = "liftgate-local" Or v = "moonagy-local" Then
+    env.Remove "GEMINI_API_KEY"
+    changed = True
+  End If
+  If changed Then
+    sh.Run "setx LIFTGATE_ENV_REFRESH 1", 0, True
+    env.Remove "LIFTGATE_ENV_REFRESH"
+  End If
+End Sub
+"#;
+    TEMPLATE.replace("__EXE__", &abs_bin.replace('"', "\"\"")).replace('\n', "\r\n")
 }
 
 fn install_windows_startup(abs_bin: &str) -> Result<String> {
