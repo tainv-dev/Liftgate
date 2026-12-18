@@ -1708,6 +1708,15 @@ const HTML = `<!DOCTYPE html>
           <label class="switch"><input type="checkbox" id="agy-unlock-orch" aria-label="Unlock Orchestrator mode" /><span class="switch-track" aria-hidden="true"></span></label>
         </div>
       </div>
+      <div class="card">
+        <div class="ch"><span class="ch-title">Remove Liftgate Studio</span></div>
+        <div class="mut" id="plugin-remove-note">Removes this plugin (Studio panel, MCP server, rules and skill) from Antigravity. The gateway, your providers and the Antigravity routing stay; reinstall the plugin any time with <code>liftgate install-plugin</code>. To remove Liftgate completely, run its uninstall script instead.</div>
+        <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-sm btn-danger" id="btn-plugin-remove">Remove plugin from Antigravity</button>
+          <button type="button" class="btn btn-sm hidden" id="btn-plugin-remove-cancel">Keep the plugin</button>
+          <span class="badge b-warn hidden" id="plugin-remove-pending">Removal pending: close Antigravity to finish</span>
+        </div>
+      </div>
     </section>
   </main>
 </div>
@@ -2119,6 +2128,13 @@ function bindTablistKeys(containerSelector, itemSelector, onSelect) {
 }
 
 /* ---------- Render Coordinator ---------- */
+function renderPluginRemoval() {
+  const pending = !!state.overview?.pluginRemovalPending;
+  $('#btn-plugin-remove')?.classList.toggle('hidden', pending);
+  $('#btn-plugin-remove-cancel')?.classList.toggle('hidden', !pending);
+  $('#plugin-remove-pending')?.classList.toggle('hidden', !pending);
+}
+
 function renderAll(isBackgroundPoll = false) {
   renderHeaderAndAlerts();
   if (!state.overview) return;
@@ -2143,6 +2159,7 @@ function renderAll(isBackgroundPoll = false) {
   renderActivity();
   renderIntegration();
   renderChatGPTAccounts();
+  renderPluginRemoval();
 
   if (!state.dirty && state.config) {
     const provHost = $('#providers-list');
@@ -4009,6 +4026,26 @@ function init() {
       loadAll(true);
     } catch (err) { toast('Pool update failed: ' + err.message, 'err'); }
   };
+  $('#btn-plugin-remove').onclick = async (e) => {
+    const ok = await confirmDialog('Remove Liftgate Studio from Antigravity? The gateway and routing keep running. While Antigravity is open the removal waits, and finishes when you close it.', 'Remove plugin');
+    if (!ok) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await api('/api/plugin/uninstall', 'POST', {});
+      if (r?.removal?.pending) toast('Close Antigravity to finish removing the plugin.');
+      else toast('Plugin removed. Restart Antigravity.');
+      loadAll(true);
+    } catch (err) { toast('Remove failed: ' + err.message, 'err'); }
+    finally { btn.disabled = false; }
+  };
+  $('#btn-plugin-remove-cancel').onclick = async () => {
+    try {
+      await api('/api/plugin/uninstall', 'POST', { cancel: true });
+      toast('Plugin removal cancelled.');
+      loadAll(true);
+    } catch (err) { toast('Cancel failed: ' + err.message, 'err'); }
+  };
   $('#btn-chatgpt-wake-now').onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -4204,6 +4241,10 @@ app.api('/api/chatgpt/models', (data) => proxyGateway('/api/v1/chatgpt/models', 
   body: JSON.stringify(data || {}),
 }), 'POST');
 app.api('/api/chatgpt/pool', (data) => proxyGateway('/api/v1/chatgpt/pool', {
+  method: 'POST',
+  body: JSON.stringify(data || {}),
+}), 'POST');
+app.api('/api/plugin/uninstall', (data) => proxyGateway('/api/v1/plugin/uninstall', {
   method: 'POST',
   body: JSON.stringify(data || {}),
 }), 'POST');

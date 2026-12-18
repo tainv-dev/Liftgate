@@ -4,6 +4,7 @@
 mod envhook;
 mod ide;
 pub mod mcp;
+pub mod plugin;
 pub mod service;
 #[cfg(windows)]
 mod winenv;

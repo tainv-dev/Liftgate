@@ -111,6 +111,10 @@ enum Command {
         #[arg(long)]
         source: Option<PathBuf>,
     },
+    /// Remove the Liftgate Studio plugin from Antigravity (the gateway and
+    /// routing stay). While Antigravity runs on Windows, removal finishes
+    /// once it closes, if the gateway is running.
+    UninstallPlugin,
     /// Remove the service (--purge also deletes vault, metrics and plugin)
     Uninstall {
         /// Keep customModelsConfig in Antigravity settings.json
@@ -183,6 +187,7 @@ async fn dispatch(command: Command) -> Result<i32> {
         Command::Doctor { config, json } => cmd_doctor(config, json).await?,
         Command::Install { sync, unlock_orchestrator } => cmd_install(sync, unlock_orchestrator)?,
         Command::InstallPlugin { source } => plugin::cmd_install_plugin(source)?,
+        Command::UninstallPlugin => plugin::cmd_uninstall_plugin()?,
         Command::Uninstall { keep_settings, purge } => {
             // Read before --purge deletes the vault.
             let base = Store::new(None).map(|s| antigravity::endpoint_base(&s.get())).ok();
@@ -551,9 +556,7 @@ fn cmd_uninstall(keep_settings: bool, purge: bool) -> Result<()> {
             }
         }
         if let Some(home) = crate::fsutil::home_dir() {
-            let plug = plugin::plugin_install_dir(&home);
-            let _ = std::fs::remove_dir_all(&plug);
-            println!("✓ Removed Antigravity plugin: {}", plug.display());
+            plugin::report_removal(&antigravity::plugin::request_removal(&home)?);
         }
     }
     Ok(())

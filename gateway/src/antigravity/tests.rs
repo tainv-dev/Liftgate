@@ -275,3 +275,82 @@ fn routing_follows_the_gateway_lifetime() {
     let posix = sandbox(&dir, false);
     assert!(!envhook::resume_desktop_routing(&cfg(), &posix).unwrap());
 }
+
+/// Lays out ~/.gemini/config with our plugin, the old MoonAGY one and an
+/// unrelated plugin, each with a plugin entry, sidecar entry and project.
+fn fake_gemini_config(home: &std::path::Path) -> std::path::PathBuf {
+    let root = home.join(".gemini/config");
+    for name in ["liftgate", "moonagy", "other"] {
+        std::fs::create_dir_all(root.join("plugins").join(name).join("sidecars")).unwrap();
+        std::fs::write(root.join("plugins").join(name).join("plugin.json"), "{}").unwrap();
+    }
+    std::fs::create_dir_all(root.join("projects")).unwrap();
+    for (id, sidecar) in [("p1", "liftgate/liftgate_studio"), ("p2", "moonagy/moonagy_studio"), ("p3", "other/board")] {
+        std::fs::write(root.join("projects").join(format!("{id}.json")), serde_json::json!({"id": id, "sidecar": {"sidecarId": sidecar}}).to_string()).unwrap();
+    }
+    let cfg = serde_json::json!({
+        "plugins": {"other": {"enabled": true}, "moonagy": {"enabled": true}, "liftgate": {"enabled": true}},
+        "sidecars": {"liftgate/liftgate_studio": {"projectId": "p1"}, "moonagy/moonagy_studio": {"projectId": "p2"}, "other/board": {"projectId": "p3"}, "liftgate-fake/x": {"projectId": "p9"}},
+        "userSettings": {"keep": 1}
+    });
+    std::fs::write(root.join("config.json"), serde_json::to_vec_pretty(&cfg).unwrap()).unwrap();
+    root
+}
+
+#[test]
+fn plugin_removal_cleans_only_liftgate() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fake_gemini_config(dir.path());
+    let r = plugin::request_removal(dir.path()).unwrap();
+    assert_eq!(r, plugin::PluginRemoval { removed: vec!["liftgate".into(), "moonagy".into()], config_entries: 4, project_files: 2, pending: false });
+    assert!(!root.join("plugins/liftgate").exists() && !root.join("plugins/moonagy").exists());
+    assert!(root.join("plugins/other/plugin.json").is_file());
+    let cfg: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("config.json")).unwrap()).unwrap();
+    assert_eq!(cfg["plugins"], serde_json::json!({"other": {"enabled": true}}));
+    assert_eq!(cfg["sidecars"].as_object().unwrap().keys().collect::<Vec<_>>(), ["other/board", "liftgate-fake/x"]);
+    assert_eq!(cfg["userSettings"]["keep"], 1);
+    assert!(!root.join("projects/p1.json").exists() && !root.join("projects/p2.json").exists());
+    assert!(root.join("projects/p3.json").is_file());
+    assert!(!plugin::removal_pending(dir.path()));
+    assert!(std::fs::read_dir(&root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".liftgate-plugin")), "no trash or marker left");
+
+    // Nothing left: a second removal is a no-op.
+    assert_eq!(plugin::request_removal(dir.path()).unwrap(), plugin::PluginRemoval::default());
+}
+
+#[test]
+fn pending_plugin_removal_finishes_or_cancels() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fake_gemini_config(dir.path());
+    std::fs::write(root.join(".liftgate-plugin.remove-pending"), "x").unwrap();
+    assert!(plugin::removal_pending(dir.path()));
+    assert!(plugin::cancel_removal(dir.path()));
+    assert_eq!(plugin::finish_pending_removal(dir.path()).unwrap(), None, "cancelled: nothing to finish");
+    assert!(root.join("plugins/liftgate").is_dir());
+
+    std::fs::write(root.join(".liftgate-plugin.remove-pending"), "x").unwrap();
+    let r = plugin::finish_pending_removal(dir.path()).unwrap().expect("finished");
+    assert_eq!(r.removed, ["liftgate", "moonagy"]);
+    assert!(!plugin::removal_pending(dir.path()));
+}
+
+/// A running Antigravity keeps plugin files open: everything stays in place
+/// and the removal is marked pending until the files are released.
+#[cfg(windows)]
+#[test]
+fn held_plugin_folder_leaves_removal_pending() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = fake_gemini_config(dir.path());
+    let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(root.join("plugins/moonagy/plugin.json")).unwrap();
+    let r = plugin::request_removal(dir.path()).unwrap();
+    assert!(r.pending, "{r:?}");
+    assert!(root.join("plugins/liftgate/plugin.json").is_file(), "the folder moved first is put back");
+    assert!(plugin::removal_pending(dir.path()));
+    let cfg: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("config.json")).unwrap()).unwrap();
+    assert!(cfg["plugins"].get("liftgate").is_some(), "config untouched while pending");
+    assert_eq!(plugin::finish_pending_removal(dir.path()).unwrap(), None);
+    drop(held);
+    assert!(plugin::finish_pending_removal(dir.path()).unwrap().is_some());
+    assert!(!root.join("plugins/liftgate").exists() && !plugin::removal_pending(dir.path()));
+}

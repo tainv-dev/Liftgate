@@ -17,6 +17,9 @@ pub(crate) fn plugin_install_dir(home: &Path) -> PathBuf {
 pub(crate) fn cmd_install_plugin(source: Option<PathBuf>) -> Result<()> {
     let home = crate::fsutil::home_dir().context("could not determine home directory")?;
     let dst = plugin_install_dir(&home);
+    if crate::antigravity::plugin::cancel_removal(&home) {
+        println!("✓ Cancelled the pending plugin removal");
+    }
     let src = match source {
         Some(s) => {
             if !s.join("plugin.json").is_file() {
@@ -56,6 +59,27 @@ pub(crate) fn cmd_install_plugin(source: Option<PathBuf>) -> Result<()> {
     patch_mcp_command(&dst, &home);
     println!("✓ Installed Antigravity plugin (Sidecar UI, MCP, Rules, Skill) to:\n  {}", dst.display());
     Ok(())
+}
+
+pub(crate) fn cmd_uninstall_plugin() -> Result<()> {
+    let home = crate::fsutil::home_dir().context("could not determine home directory")?;
+    report_removal(&crate::antigravity::plugin::request_removal(&home)?);
+    Ok(())
+}
+
+pub(crate) fn report_removal(r: &crate::antigravity::plugin::PluginRemoval) {
+    if r.pending {
+        println!("! Antigravity is using the plugin folder. Close Antigravity: the running gateway then finishes the removal (or run `liftgate uninstall-plugin` again).");
+    } else if r.removed.is_empty() && r.config_entries == 0 {
+        println!("✓ The Liftgate Studio plugin is not installed");
+    } else {
+        println!(
+            "✓ Removed the Liftgate Studio plugin ({} folder(s), {} Antigravity entr{}); restart Antigravity",
+            r.removed.len(),
+            r.config_entries + r.project_files,
+            if r.config_entries + r.project_files == 1 { "y" } else { "ies" }
+        );
+    }
 }
 
 /// Builds the new plugin in a staging folder, then swaps it in with two

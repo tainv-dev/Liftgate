@@ -1348,3 +1348,20 @@ fn wake_model_prefers_the_smallest() {
     assert_eq!(pick(&cfg, "gpt-6-sol").id, "gpt-6-sol");
     assert_eq!(pick(&cfg, "gone-model").id, "gpt-6-luna");
 }
+
+#[tokio::test]
+async fn plugin_uninstall_endpoint() {
+    let ts = start(vec![], |_| {}, |_| {}).await;
+    let plug = ts.state.env.home.join(".gemini/config/plugins/liftgate");
+    std::fs::create_dir_all(&plug).unwrap();
+    let c = reqwest::Client::new();
+    assert_eq!(c.get(format!("{}/api/v1/plugin/uninstall", ts.base)).send().await.unwrap().status(), 405);
+    let r: Value = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).json(&json!({})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["removal"]["removed"], json!(["liftgate"]), "{r}");
+    assert_eq!(r["removal"]["pending"], false);
+    assert!(!plug.exists());
+    let ov: Value = c.get(format!("{}/api/v1/overview", ts.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(ov["pluginRemovalPending"], false);
+    let r: Value = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).json(&json!({"cancel": true})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["cancelled"], false);
+}

@@ -130,10 +130,27 @@ pub async fn serve_on(listener: tokio::net::TcpListener, state: Shared, shutdown
         }
     };
     let waker = wake::spawn_wake_loop(state.clone());
+    let remover = spawn_plugin_removal_loop(state.clone());
     let res = axum::serve(listener, router(state)).with_graceful_shutdown(stop).await;
     waker.abort();
+    remover.abort();
     res?;
     Ok(())
+}
+
+/// Finishes a plugin removal requested from Studio once Antigravity has
+/// released the plugin folder.
+fn spawn_plugin_removal_loop(s: Shared) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            match crate::antigravity::plugin::finish_pending_removal(&s.env.home) {
+                Ok(Some(r)) => eprintln!("[liftgate] removed the Liftgate Studio plugin ({} folder(s))", r.removed.len()),
+                Ok(None) => {}
+                Err(e) => eprintln!("[liftgate] plugin removal failed: {e:#}"),
+            }
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+    })
 }
 
 async fn dispatch(State(s): State<Shared>, req: Request) -> Response {

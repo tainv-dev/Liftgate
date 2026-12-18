@@ -155,8 +155,17 @@ Liftgate does not route Claude Pro or Max subscriptions (or Claude Code logins) 
 | `liftgate sync-antigravity [--remove [--ide-only]] [--unlock-orchestrator]` | Add or remove Liftgate in Antigravity App, IDE and CLI (`--ide-only`: only the IDE) |
 | `liftgate status` / `liftgate doctor` | Show live status, or run the full health check |
 | `liftgate install` / `liftgate uninstall [--purge]` | Install or remove the background service and integration |
-| `liftgate install-plugin` | Install or update the Liftgate Studio plugin |
+| `liftgate install-plugin` / `liftgate uninstall-plugin` | Install, update or remove the Liftgate Studio plugin |
 | `liftgate mcp` | Run the read-only MCP server |
+
+## Removing the Studio plugin
+
+To take Liftgate Studio (the panel, MCP server, rules and skill) out of Antigravity while keeping the gateway and its routing:
+
+- **Studio:** **Advanced → Remove plugin from Antigravity**. While Antigravity is open (Windows keeps the plugin folder in use) the removal waits, and the gateway finishes it once you close Antigravity. **Keep the plugin** cancels it.
+- **CLI:** `liftgate uninstall-plugin`.
+
+Either way also clears Antigravity's records of the plugin, including those left by the old MoonAGY plugin. `liftgate install-plugin` brings it back. To remove Liftgate completely, use `liftgate uninstall --purge` or `scripts\uninstall.ps1`.
 
 ## Optional: Orchestrator on free tiers
 

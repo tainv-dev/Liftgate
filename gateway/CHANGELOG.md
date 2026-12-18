@@ -4,6 +4,21 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Remove the Liftgate Studio plugin without uninstalling Liftgate:
+  `liftgate uninstall-plugin`, or **Advanced → Remove plugin from
+  Antigravity** in Studio. It also clears Antigravity's plugin, sidecar and
+  project records, including the old MoonAGY plugin's. While Antigravity
+  holds the plugin folder (Windows), the removal stays pending and the
+  gateway finishes it once Antigravity closes; `install-plugin` cancels it.
+  `POST /api/v1/plugin/uninstall` (`{"cancel": true}` to cancel).
+
+### Changed
+- `liftgate uninstall --purge` removes the plugin the same way, so the
+  Antigravity records go too.
+
 ## [2.0.3] - 2026-12-18
 
 ### Added

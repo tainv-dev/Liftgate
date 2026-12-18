@@ -159,8 +159,17 @@ Liftgate không đưa gói Claude Pro hay Max (hoặc tài khoản Claude Code) 
 | `liftgate sync-antigravity [--remove [--ide-only]] [--unlock-orchestrator]` | Thêm hoặc gỡ Liftgate khỏi Antigravity App, IDE và CLI (`--ide-only`: chỉ IDE) |
 | `liftgate status` / `liftgate doctor` | Xem trạng thái, hoặc chạy kiểm tra toàn bộ |
 | `liftgate install` / `liftgate uninstall [--purge]` | Cài hoặc gỡ dịch vụ nền và phần tích hợp |
-| `liftgate install-plugin` | Cài hoặc cập nhật plugin Liftgate Studio |
+| `liftgate install-plugin` / `liftgate uninstall-plugin` | Cài, cập nhật hoặc gỡ plugin Liftgate Studio |
 | `liftgate mcp` | Chạy MCP server chỉ đọc |
+
+## Gỡ plugin Studio
+
+Để gỡ Liftgate Studio (bảng điều khiển, MCP server, rules và skill) khỏi Antigravity mà vẫn giữ gateway và định tuyến:
+
+- **Studio:** **Advanced → Remove plugin from Antigravity**. Khi Antigravity đang mở (Windows giữ thư mục plugin), việc gỡ sẽ chờ, và gateway gỡ xong ngay khi bạn đóng Antigravity. Bấm **Keep the plugin** để huỷ.
+- **Dòng lệnh:** `liftgate uninstall-plugin`.
+
+Cả hai cách đều xoá luôn các mục Antigravity ghi về plugin, kể cả những mục plugin MoonAGY cũ để lại. Cài lại bằng `liftgate install-plugin`. Muốn gỡ Liftgate hoàn toàn thì dùng `liftgate uninstall --purge` hoặc `scripts\uninstall.ps1`.
 
 ## Tuỳ chọn: Orchestrator cho gói miễn phí
 

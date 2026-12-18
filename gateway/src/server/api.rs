@@ -126,6 +126,24 @@ async fn route_request(s: Shared, route: &str, m: Method, req: Request) -> ApiRe
                 Err(e) => Err(err_json(StatusCode::BAD_REQUEST, e.to_string())),
             }
         }
+        "plugin/uninstall" => {
+            require(&m, post)?;
+            #[derive(Deserialize, Default)]
+            #[serde(default)]
+            struct Body {
+                cancel: bool,
+            }
+            let body: Body = decode(req, 1024, "invalid JSON body").await?;
+            let home = &s.env.home;
+            if body.cancel {
+                let cancelled = antigravity::plugin::cancel_removal(home);
+                return Ok(json_resp(StatusCode::OK, json!({"ok": true, "cancelled": cancelled})));
+            }
+            match antigravity::plugin::request_removal(home) {
+                Ok(r) => Ok(json_resp(StatusCode::OK, json!({"ok": true, "removal": r}))),
+                Err(e) => Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))),
+            }
+        }
         "chatgpt/wake" => {
             require(&m, post)?;
             match super::wake::wake_now(&s).await {
@@ -284,6 +302,7 @@ fn overview(s: &Shared) -> Response {
             "pickerHiddenLevels": super::cloudcode::picker_hidden_levels(&cfg),
             "chatgptAccounts": s.siwc.list().unwrap_or_default(),
             "chatgptPool": s.siwc.pool_config().unwrap_or_default(),
+            "pluginRemovalPending": antigravity::plugin::removal_pending(&s.env.home),
             "chatgptWakeModel": super::wake::wake_model(&cfg, &s.siwc.pool_config().map(|c| c.wake_model).unwrap_or_default()).id,
             "summary": s.telemetry.summary(60),
         }),
