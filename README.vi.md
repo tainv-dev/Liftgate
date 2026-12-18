@@ -23,14 +23,14 @@ Liftgate 2.0 là bản viết lại bằng Rust của [MoonAGY](https://moonio.v
 ## Liftgate làm được gì
 
 - **Nói được mọi chuẩn API phổ biến.** Request Gemini của Antigravity được dịch sang Anthropic Messages (có prompt cache và adaptive thinking), OpenAI Chat Completions hoặc OpenAI Responses API.
-- **Dùng gói ChatGPT của bạn.** Đăng nhập bằng Codex OAuth hoặc nhập `~/.codex/auth.json`. Nhiều tài khoản có thể chia tải: dùng hết tài khoản này mới sang tài khoản khác, hoặc xoay vòng, và tự tạm nghỉ khi gặp HTTP 429. Studio hiện quota 5 giờ và quota tuần của từng tài khoản theo thời gian thực.
+- **Dùng gói ChatGPT của bạn.** Đăng nhập bằng Codex OAuth hoặc nhập `~/.codex/auth.json`. Nhiều tài khoản có thể chia tải: dùng hết tài khoản này mới sang tài khoản khác, hoặc xoay vòng, và tự tạm nghỉ khi gặp HTTP 429. Studio hiện quota 5 giờ và quota tuần của từng tài khoản theo thời gian thực. Tuỳ chọn tự đánh thức (mặc định tắt) gửi một request rất nhỏ bằng model rẻ để phiên 5 giờ của tài khoản chưa dùng bắt đầu đếm ngược ngay.
 - **Hiểu từng model.** Model đã biết được đặt sẵn context và mức suy nghĩ đúng. Ví dụ `gpt-6.3-astra` có context 272K và các mức Low tới Max trong bảng chọn. Ultra và Persistent của ChatGPT là chế độ của ứng dụng Codex (tự chia việc, làm việc dài hạn), không phải mức suy luận riêng, nên Liftgate gửi chúng dưới dạng Max. Model mới mà tài khoản được dùng sẽ được thêm bằng **Fetch & add models**, còn những model bạn đã tắt vẫn giữ nguyên trạng thái tắt.
 - **Liftgate Studio ngay trong Antigravity.** Một panel bên cạnh, gồm 5 tab:
   - **Models:** bật/tắt từng model.
   - **Usage:** request, tỉ lệ trúng cache, độ trễ, token, chi phí ước tính và quota.
   - **Connect:** thêm provider và tài khoản ChatGPT.
   - **More:** hoạt động, định tuyến và tích hợp.
-  - **Advanced:** tuỳ chọn thêm.
+  - **Advanced:** mở khoá Orchestrator và gỡ plugin.
 - **Tìm và kiểm tra model chạy trên máy.** Liftgate tự quét Ollama, LM Studio, vLLM, llama.cpp, và kiểm tra model gọi tool được thật hay không (**Test tools**).
 - **Cung cấp dữ liệu qua MCP.** Các tool MCP chỉ đọc (`liftgate_status`, `liftgate_stats`, `liftgate_routes`) cho agent xem số liệu gateway trực tiếp.
 
@@ -99,6 +99,22 @@ Cứ cài Liftgate như trên. Lần chạy đầu, Liftgate sẽ:
 - Chuyển cài đặt và tài khoản ChatGPT từ thư mục `moonagy` sang `liftgate`.
 - Gỡ binary, dịch vụ nền, plugin Antigravity và shell hook cũ của `moonagy`.
 - Ghi lại các mục model mà Antigravity nhận từ gateway, nên các model cũ vẫn chạy dưới tên mới.
+
+#### Khác gì so với MoonAGY
+
+Mọi thứ MoonAGY 1.3 làm được vẫn còn, cùng định dạng config, API quản trị và cờ CLI. Khác biệt chính:
+
+| | MoonAGY 1.3 (Go) | Liftgate 2.0 (Rust) |
+|---|---|---|
+| `gpt-6.3-astra` | Bị ChatGPT ẩn (phiên bản Codex client cũ) | Có, kèm context và các mức suy nghĩ |
+| Mức suy nghĩ cao nhất | Extra (`xhigh`) | **Max**; Ultra và Persistent được gửi thành Max thay vì báo lỗi |
+| Nhiều model hơn 32 ô của bảng chọn | Các model cuối bị cắt | Model nào cũng có ít nhất một mục; Studio liệt kê các mức bị bỏ |
+| Định tuyến trên Windows | Biến môi trường vẫn còn khi gateway tắt | Chỉ đặt khi gateway chạy; `liftgate stop` trả Antigravity về backend gốc |
+| Gateway bị crash | Nằm im | Script lúc đăng nhập tự chạy lại |
+| Cập nhật plugin khi Antigravity đang mở | Lỗi vì file bị khoá | Cập nhật tại chỗ |
+| Chỉ gỡ plugin | Chỉ có `uninstall --purge` (xoá luôn cài đặt) | `liftgate uninstall-plugin` hoặc nút trong Studio |
+| Tài khoản ChatGPT | Pool và quota | Thêm `chatgpt usage` và tuỳ chọn tự đánh thức |
+| Sửa config ngoài Studio | Phải khởi động lại gateway | Tự nhận trong vòng một giây |
 
 ## Kết nối provider
 
@@ -190,7 +206,9 @@ Khi đã bật:
 
 - **Lúc đăng nhập báo "Windows Script Host … liftgate.vbs … The system cannot find the file specified".** Windows không thấy `liftgate.exe`, thường do đã cài từ terminal nằm trong một app dạng gói. Hãy chạy lại bộ cài trong cửa sổ PowerShell bình thường.
 - **Thiếu model trong bảng chọn.** Kiểm tra model đang bật ở tab **Models** của Studio, rồi bấm biểu tượng làm mới ở đầu bảng chọn model của Antigravity.
-- **Thiếu mức suy luận trong bảng chọn.** Antigravity chỉ có 32 ô cho model tuỳ chỉnh. Khi bật nhiều model, Liftgate bỏ bớt các mức xa mức mặc định nhất của từng model, và khung **Sync** trong Studio liệt kê các mức bị bỏ. Hãy tắt những model không dùng.
+- **Thiếu mức suy luận trong bảng chọn.** Antigravity chỉ có 32 ô cho model tuỳ chỉnh. Khi bật nhiều model, Liftgate bỏ bớt các mức xa mức mặc định nhất của từng model, và Studio liệt kê các mức bị bỏ ở **More → Integration**. Hãy tắt những model không dùng.
+- **Vẫn còn tab "MoonAGY Studio" cũ.** Đóng tab đó. Muốn xoá hết những gì Antigravity còn nhớ về plugin cũ, chạy `liftgate uninstall-plugin` rồi `liftgate install-plugin`.
+- **Thông báo "the plugin files were updated in place; restart Antigravity".** Lúc cập nhật Antigravity đang mở. Khởi động lại Antigravity để nạp Studio mới.
 - **Antigravity không kết nối được backend.** Chạy `liftgate doctor`. Nếu gateway đang tắt, chạy `liftgate serve`, hoặc chạy `liftgate stop` để Antigravity dùng backend gốc, rồi mở lại Antigravity.
 - **Lỗi khác.** Chạy `liftgate doctor`. Lệnh này kiểm tra config, tài khoản ChatGPT, việc đồng bộ Antigravity, và gửi một request thử ngắn tới từng provider. Kết quả không bao giờ hiện API key hay token, nên có thể dán thẳng vào issue.
 

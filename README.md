@@ -19,14 +19,14 @@ Liftgate 2.0 is a Rust rewrite of [MoonAGY](https://moonio.vn/moonagy). Upgradin
 ## What it does
 
 - **Speaks every common API.** Antigravity's Gemini requests are translated to Anthropic Messages (with prompt caching and adaptive thinking), OpenAI Chat Completions or the OpenAI Responses API.
-- **Brings in your ChatGPT subscription.** Sign in with Codex OAuth or import `~/.codex/auth.json`. Several accounts can share the load (fill-first or round-robin, with cooldown on HTTP 429), and Studio shows each account's live 5-hour and weekly quota.
+- **Brings in your ChatGPT subscription.** Sign in with Codex OAuth or import `~/.codex/auth.json`. Several accounts can share the load (fill-first or round-robin, with cooldown on HTTP 429), and Studio shows each account's live 5-hour and weekly quota. An optional wake-up (off by default) starts an unused account's 5-hour window with one tiny request on a small model, so its reset countdown begins right away.
 - **Knows the models.** Known models get the right context window and thinking levels automatically. For example, `gpt-6.3-astra` gets 272K context and Low to Max in the picker. ChatGPT's Ultra and Persistent are Codex app modes (task delegation, long-running work), not separate reasoning efforts, so Liftgate sends them as Max. New models your account gains are added with **Fetch & add models**, and the models you switched off stay off.
 - **Liftgate Studio inside Antigravity.** A side panel with five tabs:
   - **Models:** turn each model on or off.
   - **Usage:** requests, cache hit rate, latency, tokens, cost estimate and quotas.
   - **Connect:** add providers and ChatGPT accounts.
   - **More:** activity, routing and integration.
-  - **Advanced:** optional settings.
+  - **Advanced:** Orchestrator unlock and removing the plugin.
 - **Finds local runtimes and tests them.** Liftgate scans for Ollama, LM Studio, vLLM and llama.cpp, and checks that tool calling really works (**Test tools**).
 - **Shares data with agents through MCP.** Read-only MCP tools (`liftgate_status`, `liftgate_stats`, `liftgate_routes`) give agents live gateway data.
 
@@ -95,6 +95,22 @@ Install Liftgate as above. The first run does the following:
 - Moves your settings and ChatGPT accounts from the `moonagy` folder to `liftgate`.
 - Removes the old `moonagy` binary, background service, Antigravity plugin and shell hooks.
 - Rewrites the model entries Antigravity gets from the gateway, so the same models keep working under the new name.
+
+#### What changed from MoonAGY
+
+Everything MoonAGY 1.3 did still works, with the same config format, admin API and CLI flags. The main differences:
+
+| | MoonAGY 1.3 (Go) | Liftgate 2.0 (Rust) |
+|---|---|---|
+| `gpt-6.3-astra` | Hidden by ChatGPT (old Codex client version) | Listed, with its context and thinking levels |
+| Highest thinking level | Extra (`xhigh`) | **Max**; Ultra and Persistent are sent as Max instead of failing |
+| More models than the picker's 32 slots | The last models were cut | Every model keeps an entry; Studio lists the levels left out |
+| Windows routing | Variables stayed set when the gateway was down | Set only while the gateway runs; `liftgate stop` restores Antigravity's own backend |
+| Gateway crash | Stayed down | Restarted by the sign-in launcher |
+| Plugin update with Antigravity open | Failed on locked files | Updated in place |
+| Removing only the plugin | Only with `uninstall --purge` (which also deletes your settings) | `liftgate uninstall-plugin` or a button in Studio |
+| ChatGPT accounts | Pool and quotas | Also `chatgpt usage` and the optional wake-up |
+| Config edited outside Studio | Needed a gateway restart | Picked up within a second |
 
 ## Connect a provider
 
@@ -186,7 +202,9 @@ Once it is on:
 
 - **"Windows Script Host … liftgate.vbs … The system cannot find the file specified" at sign-in.** Windows cannot see `liftgate.exe`. This usually means it was installed from a packaged app's terminal. Run the installer again from a normal PowerShell window.
 - **A model is missing from the picker.** Check that it is switched on in Studio's **Models** tab, then click the refresh icon at the top of Antigravity's model picker.
-- **A thinking level is missing from the picker.** Antigravity has 32 slots for custom models. With many models enabled, Liftgate leaves out the levels furthest from each model's default, and Studio's **Sync** panel lists them. Switch off models you do not use.
+- **A thinking level is missing from the picker.** Antigravity has 32 slots for custom models. With many models enabled, Liftgate leaves out the levels furthest from each model's default, and Studio lists them under **More → Integration**. Switch off models you do not use.
+- **An old "MoonAGY Studio" tab is still open.** Close the tab. To clear what Antigravity remembers about the old plugin, run `liftgate uninstall-plugin` and then `liftgate install-plugin`.
+- **"The plugin files were updated in place; restart Antigravity".** Antigravity was open during the update. Restart it to load the new Studio.
 - **Antigravity cannot reach its backend.** Run `liftgate doctor`. If the gateway is offline, start it with `liftgate serve`, or run `liftgate stop` so Antigravity uses its own backend, then restart Antigravity.
 - **Anything else.** Run `liftgate doctor`. It checks the config, ChatGPT accounts and Antigravity sync, and sends a short test request to each provider. The output never shows API keys or tokens, so it is safe to paste into an issue.
 
