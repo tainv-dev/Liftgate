@@ -4,6 +4,22 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
+## [2.0.3] - 2026-12-18
+
+### Added
+- Optional ChatGPT wake-up (off by default; Studio → Connect → OAuth mode &
+  pool strategy). A 5-hour session window only starts at an account's first
+  request; when an account's window is unused, the gateway sends one tiny
+  request so its reset countdown starts now. Checked every 5 minutes; a
+  running window is not checked again before it resets. The request uses
+  the smallest catalog model by name (Spark skipped: it has its own limit)
+  at its lowest effort, or the model chosen in Studio.
+  `POST /api/v1/chatgpt/wake` runs the check once.
+
+### Changed
+- `POST /api/v1/chatgpt/pool` applies a partial update: fields left out keep
+  their stored value.
+
 ## [2.0.2] - 2026-12-18
 
 ### Added
@@ -217,6 +233,7 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
   translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
   injection, loopback-only security model.
 
+[2.0.3]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/tainguyenwork9/Liftgate/releases/tag/v2.0.0

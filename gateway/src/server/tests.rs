@@ -1133,7 +1133,7 @@ async fn pool_401_fails_over_after_one_refresh() {
 async fn pool_round_robin_spreads_requests() {
     let backend = codex_backend(Arc::new(Capture::default()), &[]).await;
     let ts = codex_server(&backend, pool_accounts()).await;
-    ts.state.siwc.set_pool_config(crate::auth::PoolConfig { strategy: "round-robin".into(), sticky_limit: 1 }).unwrap();
+    ts.state.siwc.set_pool_config(crate::auth::PoolConfig { strategy: "round-robin".into(), sticky_limit: 1, ..Default::default() }).unwrap();
     let mut seen = std::collections::HashMap::<String, usize>::new();
     for _ in 0..4 {
         let r = generate(&ts).await;
@@ -1235,4 +1235,116 @@ async fn shutdown_endpoint_stops_serve_on() {
     let r = c.post(format!("{base}/api/v1/shutdown")).json(&json!({})).send().await.unwrap();
     assert_eq!(r.status(), 200);
     tokio::time::timeout(Duration::from_secs(5), task).await.expect("server stops").unwrap().unwrap();
+}
+
+/// Wake-up: only an idle 5-hour window gets a request; running windows and
+/// weekly-limited accounts are left alone and not re-checked before reset.
+#[tokio::test]
+async fn wake_up_starts_only_idle_windows() {
+    let cap = Arc::new(Capture::default());
+    let usage_hits = Arc::new(AtomicUsize::new(0));
+    let future = (chrono::Utc::now() + chrono::Duration::hours(3)).timestamp();
+    let backend = {
+        let cap = cap.clone();
+        let usage_hits = usage_hits.clone();
+        let app = axum::Router::new()
+            .route(
+                "/responses",
+                post(move |headers: HeaderMap, body: bytes::Bytes| {
+                    let cap = cap.clone();
+                    async move {
+                        cap.hits.fetch_add(1, Ordering::SeqCst);
+                        cap.auths.lock().push(headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string());
+                        cap.payloads.lock().push(serde_json::from_slice(&body).unwrap_or(Value::Null));
+                        ([(header::CONTENT_TYPE, "text/event-stream")], codex_sse("OK")).into_response()
+                    }
+                }),
+            )
+            .route(
+                "/usage",
+                axum::routing::get(move |headers: HeaderMap| {
+                    let usage_hits = usage_hits.clone();
+                    async move {
+                        usage_hits.fetch_add(1, Ordering::SeqCst);
+                        let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                        let (session, weekly, reached) = match auth {
+                            "Bearer tok-idle" => (0, 10, false),
+                            "Bearer tok-busy" => (40, 10, false),
+                            _ => (0, 100, true),
+                        };
+                        // An idle window's reset moves with each lookup: now + 5h.
+                        let reset = if session == 0 && !reached { chrono::Utc::now().timestamp() + 18000 } else { future };
+                        axum::Json(json!({"rate_limit": {"limit_reached": reached,
+                            "primary_window": {"used_percent": session, "limit_window_seconds": 18000, "reset_at": reset},
+                            "secondary_window": {"used_percent": weekly, "reset_at": future}}}))
+                    }
+                }),
+            );
+        spawn(app).await
+    };
+    let (b, u) = (backend.clone(), format!("{backend}/usage"));
+    let ts = start(
+        vec![codex_provider("gpt-6.3-astra")],
+        |_| {},
+        move |m| {
+            m.codex_base_url = b;
+            m.codex_usage_url = u;
+            m.issuer = "http://127.0.0.1:9".into();
+        },
+    )
+    .await;
+    ts.state
+        .siwc
+        .mutate_accounts(|a| {
+            *a = vec![codex_account("idle", "tok-idle", 1), codex_account("busy", "tok-busy", 2), codex_account("weekly", "tok-weekly", 3)];
+            Ok(())
+        })
+        .unwrap();
+    let c = reqwest::Client::new();
+
+    // Partial pool updates keep the fields they omit.
+    let r: Value = c.post(format!("{}/api/v1/chatgpt/pool", ts.base)).json(&json!({"wakeUp": true})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["pool"]["wakeUp"], true, "{r}");
+    let r: Value = c.post(format!("{}/api/v1/chatgpt/pool", ts.base)).json(&json!({"strategy": "round-robin"})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["pool"]["wakeUp"], true, "{r}");
+    assert_eq!(r["pool"]["strategy"], "round-robin");
+
+    let r: Value = c.post(format!("{}/api/v1/chatgpt/wake", ts.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["results"], json!([{"accountId": "idle", "ok": true}]), "{r}");
+    assert_eq!(cap.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(cap.auths.lock()[0], "Bearer tok-idle");
+    let p = cap.payloads.lock()[0].clone();
+    assert_eq!((p["model"].as_str(), p["stream"].as_bool(), p["store"].as_bool()), (Some("gpt-6.3-astra"), Some(true), Some(false)), "{p}");
+    assert_eq!(p["reasoning"]["effort"], "low");
+    let idle = r["accounts"].as_array().unwrap().iter().find(|a| a["id"] == "idle").unwrap().clone();
+    assert!(idle["lastWakeAt"].as_i64().unwrap_or(0) > 0, "{idle}");
+    assert_eq!(usage_hits.load(Ordering::SeqCst), 3);
+
+    // Nothing is due until a window resets: no quota lookups, no requests.
+    let r: Value = c.post(format!("{}/api/v1/chatgpt/wake", ts.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["results"], json!([]), "{r}");
+    assert_eq!(cap.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(usage_hits.load(Ordering::SeqCst), 3);
+
+    // Without an enabled ChatGPT model there is nothing to send.
+    let mut cfg = ts.state.store.get();
+    cfg.providers.iter_mut().for_each(|p| p.enabled = false);
+    assert_eq!(super::wake::wake_model(&cfg, ""), crate::auth::WakeModel::default());
+}
+
+#[test]
+fn wake_model_prefers_the_smallest() {
+    let mut p = codex_provider("gpt-6.3-astra");
+    let base = p.models[0].clone();
+    let m = |id: &str, enabled: bool| ModelConfig { id: id.into(), enabled, ..base.clone() };
+    p.models = vec![m("gpt-6.3-astra", true), m("gpt-6-sol", true), m("gpt-7-spark-mini", true), m("gpt-6-luna", true), m("gpt-5.6-luna", false)];
+    let mut cfg = crate::config::Config { providers: vec![p], ..Default::default() };
+    let pick = |cfg: &crate::config::Config, pref: &str| super::wake::wake_model(cfg, pref);
+    // Spark has its own limit; luna is the smallest tier; enabled beats disabled.
+    assert_eq!(pick(&cfg, ""), crate::auth::WakeModel { id: "gpt-6-luna".into(), effort: "low".into() });
+    cfg.providers[0].models[3].enabled = false;
+    assert_eq!(pick(&cfg, "").id, "gpt-6-luna", "catalog order breaks the tie");
+    // A chosen model wins; an unknown choice falls back to auto.
+    assert_eq!(pick(&cfg, "gpt-6-sol").id, "gpt-6-sol");
+    assert_eq!(pick(&cfg, "gone-model").id, "gpt-6-luna");
 }

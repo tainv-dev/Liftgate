@@ -1566,6 +1566,15 @@ const HTML = `<!DOCTYPE html>
               <input type="number" id="chatgpt-pool-sticky" min="1" max="50" value="3" title="Consecutive requests per account before rotating" />
             </div>
           </div>
+          <div class="toggle-row" style="margin-top:8px;">
+            <div><div class="toggle-label">Wake idle accounts</div><div class="mut">The 5-hour window only starts at an account's first request. When an account's window is unused, send one tiny request so its reset countdown starts now. Checked every 5 minutes.</div></div>
+            <label class="switch"><input type="checkbox" id="chatgpt-pool-wake" aria-label="Wake idle accounts" /><span class="switch-track" aria-hidden="true"></span></label>
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <label for="chatgpt-pool-wake-model">Wake-up model</label>
+            <select id="chatgpt-pool-wake-model" aria-label="Model used for wake-up requests" title="Smaller models use less of the plan's quota"></select>
+          </div>
+          <div style="margin-top:6px;"><button type="button" class="btn btn-sm" id="btn-chatgpt-wake-now" title="Wake every account whose 5-hour window is unused">Wake idle accounts now</button></div>
         </details>
       </div>
 
@@ -3657,6 +3666,17 @@ function renderChatGPTAccounts() {
   if (stratEl && document.activeElement !== stratEl) stratEl.value = pool.strategy || 'fill-first';
   const stickyEl = $('#chatgpt-pool-sticky');
   if (stickyEl && document.activeElement !== stickyEl) stickyEl.value = pool.stickyLimit || 3;
+  const wakeEl = $('#chatgpt-pool-wake');
+  if (wakeEl && document.activeElement !== wakeEl) wakeEl.checked = !!pool.wakeUp;
+  const wakeModelEl = $('#chatgpt-pool-wake-model');
+  if (wakeModelEl && document.activeElement !== wakeModelEl) {
+    const ids = (state.config?.providers || []).filter((p) => p.enabled && p.auth === 'chatgpt-oauth')
+      .flatMap((p) => (p.models || []).map((m) => m.id)).filter((id) => !/spark/i.test(id));
+    const auto = state.overview?.chatgptWakeModel || '';
+    const chosen = pool.wakeModel || '';
+    const opts = [['', 'Auto (smallest)' + (auto && !chosen ? ': ' + auto : '')]].concat([...new Set(ids)].map((id) => [id, id]));
+    wakeModelEl.innerHTML = opts.map(([v, t]) => '<option value="' + esc(v) + '"' + (v === chosen ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+  }
   const stickyWrap = $('#chatgpt-sticky-wrap');
   if (stickyWrap) stickyWrap.classList.toggle('hidden', (pool.strategy || 'fill-first') !== 'round-robin');
   const resetBtn = $('#btn-chatgpt-reset-cooldowns');
@@ -3684,6 +3704,7 @@ function renderChatGPTAccounts() {
       (cooling && !a.disabled ? '<button type="button" class="btn btn-sm cgpt-reset" data-id="' + esc(a.id) + '">Reset</button>' : '') +
       (a.status === 'reauth_required' ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">Re-auth</button>' : '') +
       (Number(a.requestCount) ? '<span class="badge b-gray" title="Requests served this session">' + Number(a.requestCount) + ' req</span>' : '') +
+      (Number(a.lastWakeAt) ? '<span class="badge b-gray" title="A wake-up request started this account\'s 5-hour window">woken ' + esc(new Date(Number(a.lastWakeAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '</span>' : '') +
       '<span class="spacer"></span>' +
       '<button type="button" class="icon-btn sm cgpt-up" data-i="' + i + '" title="Move up (higher priority)" aria-label="Move account up" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
       '<button type="button" class="icon-btn sm cgpt-down" data-i="' + i + '" title="Move down" aria-label="Move account down" ' + (i === list.length - 1 ? 'disabled' : '') + '>↓</button>' +
@@ -3972,6 +3993,37 @@ function init() {
     } catch (err) { toast('Pool update failed: ' + err.message, 'err'); }
   };
   $('#chatgpt-pool-strategy').onchange = savePoolCfg;
+  $('#chatgpt-pool-wake').onchange = async (e) => {
+    const wakeUp = !!e.target.checked;
+    try {
+      await api('/api/chatgpt/pool', 'POST', { wakeUp });
+      toast(wakeUp ? 'Idle accounts will be woken automatically.' : 'Wake-up turned off.');
+      loadAll(true);
+    } catch (err) { e.target.checked = !wakeUp; toast('Pool update failed: ' + err.message, 'err'); }
+  };
+  $('#chatgpt-pool-wake-model').onchange = async (e) => {
+    const wakeModel = e.target.value;
+    try {
+      await api('/api/chatgpt/pool', 'POST', { wakeModel });
+      toast('Wake-up model: ' + (wakeModel || 'auto (smallest)'));
+      loadAll(true);
+    } catch (err) { toast('Pool update failed: ' + err.message, 'err'); }
+  };
+  $('#btn-chatgpt-wake-now').onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await api('/api/chatgpt/wake', 'POST', {});
+      const results = r?.results || [];
+      const ok = results.filter((x) => x.ok).length;
+      const failed = results.filter((x) => !x.ok);
+      if (!results.length) toast('No idle accounts: every 5-hour window is already running.');
+      else if (!failed.length) toast('Woke ' + ok + ' account' + (ok === 1 ? '' : 's') + '.');
+      else toast('Woke ' + ok + ', failed ' + failed.length + ': ' + (failed[0].message || 'error'), 'err');
+      loadAll(true);
+    } catch (err) { toast('Wake-up failed: ' + err.message, 'err'); }
+    finally { btn.disabled = false; }
+  };
   $('#chatgpt-pool-sticky').onchange = savePoolCfg;
   $('#btn-chatgpt-reset-cooldowns').onclick = async () => {
     try {
@@ -4155,6 +4207,10 @@ app.api('/api/chatgpt/pool', (data) => proxyGateway('/api/v1/chatgpt/pool', {
   method: 'POST',
   body: JSON.stringify(data || {}),
 }), 'POST');
+app.api('/api/chatgpt/wake', () => proxyGateway('/api/v1/chatgpt/wake', {
+  method: 'POST',
+  body: '{}',
+}, 120000), 'POST');
 app.api('/api/chatgpt/toggle', (data) => proxyGateway('/api/v1/chatgpt/toggle', {
   method: 'POST',
   body: JSON.stringify(data || {}),

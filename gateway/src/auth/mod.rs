@@ -5,10 +5,12 @@ pub mod codex;
 mod oauth;
 pub mod pool;
 pub mod usage;
+pub mod wake;
 
 pub use codex::*;
 pub use pool::*;
 pub use usage::*;
+pub use wake::*;
 
 use crate::fsutil;
 use anyhow::{Result, anyhow, bail};
@@ -118,6 +120,9 @@ pub struct AccountSummary {
     pub last_error_code: i64,
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub request_count: i64,
+    /// unix ms of the last wake-up request (this gateway run).
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub last_wake_at: i64,
     #[serde(skip_serializing_if = "is_zero_i64")]
     pub expires_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]

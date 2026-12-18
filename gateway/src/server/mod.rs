@@ -7,6 +7,7 @@ pub use api::probe_local_runtimes;
 mod cloudcode;
 mod icons;
 mod proxy;
+mod wake;
 
 use crate::auth::SiwcManager;
 use crate::config::{self, Store};
@@ -128,7 +129,10 @@ pub async fn serve_on(listener: tokio::net::TcpListener, state: Shared, shutdown
             _ = notify.notified() => {}
         }
     };
-    axum::serve(listener, router(state)).with_graceful_shutdown(stop).await?;
+    let waker = wake::spawn_wake_loop(state.clone());
+    let res = axum::serve(listener, router(state)).with_graceful_shutdown(stop).await;
+    waker.abort();
+    res?;
     Ok(())
 }
 

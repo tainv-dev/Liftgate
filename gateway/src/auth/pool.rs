@@ -26,6 +26,20 @@ pub struct PoolConfig {
     pub strategy: String,
     /// consecutive uses per account in round-robin
     pub sticky_limit: i64,
+    /// Start idle 5-hour windows with a tiny request (see wake.rs).
+    pub wake_up: bool,
+    /// Model for wake-up requests; empty picks the smallest automatically.
+    pub wake_model: String,
+}
+
+/// Partial update from the API: omitted fields keep their stored value.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PoolConfigPatch {
+    pub strategy: Option<String>,
+    pub sticky_limit: Option<i64>,
+    pub wake_up: Option<bool>,
+    pub wake_model: Option<String>,
 }
 
 pub fn normalize_pool_config(mut cfg: PoolConfig) -> PoolConfig {
@@ -87,6 +101,10 @@ pub(crate) struct AccountPoolState {
     pub consecutive_use_count: i64,
     pub request_count: i64,
     pub error_count: i64,
+    /// unix ms of the last successful wake-up request.
+    pub last_wake_at: i64,
+    /// unix ms before which the wake-up check skips this account.
+    pub wake_after: i64,
 }
 
 impl AccountPoolState {
@@ -202,11 +220,31 @@ impl SiwcManager {
             s.last_error_code = st.last_error_code;
         }
         s.request_count = st.request_count;
+        s.last_wake_at = st.last_wake_at;
         s
     }
 
     pub fn pool_config(&self) -> Result<PoolConfig> {
         Ok(normalize_pool_config(self.read_store()?.pool))
+    }
+
+    /// Applies a partial update so a client that only knows some fields
+    /// cannot reset the others.
+    pub fn patch_pool_config(&self, patch: PoolConfigPatch) -> Result<PoolConfig> {
+        let mut cfg = self.pool_config()?;
+        if let Some(v) = patch.strategy {
+            cfg.strategy = v;
+        }
+        if let Some(v) = patch.sticky_limit {
+            cfg.sticky_limit = v;
+        }
+        if let Some(v) = patch.wake_up {
+            cfg.wake_up = v;
+        }
+        if let Some(v) = patch.wake_model {
+            cfg.wake_model = v.trim().to_string();
+        }
+        self.set_pool_config(cfg)
     }
 
     pub fn set_pool_config(&self, cfg: PoolConfig) -> Result<PoolConfig> {

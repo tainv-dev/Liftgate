@@ -6,7 +6,7 @@ use super::proxy::{
 };
 use super::*;
 use crate::antigravity;
-use crate::auth::{self, AUTH_MODE_CODEX, PoolConfig, TokenInfo};
+use crate::auth::{self, AUTH_MODE_CODEX, TokenInfo};
 use crate::config::{Config, ModelConfig, ProviderConfig, SecretString};
 use crate::protocol::{self, GeminiRequest, GeminiResponse};
 use serde::{Deserialize, Serialize};
@@ -120,9 +120,16 @@ async fn route_request(s: Shared, route: &str, m: Method, req: Request) -> ApiRe
         }
         "chatgpt/pool" => {
             require(&m, post)?;
-            let body: PoolConfig = decode(req, 16 * 1024, "invalid JSON body").await?;
-            match s.siwc.set_pool_config(body) {
+            let body: auth::PoolConfigPatch = decode(req, 16 * 1024, "invalid JSON body").await?;
+            match s.siwc.patch_pool_config(body) {
                 Ok(pool) => Ok(json_resp(StatusCode::OK, json!({"ok": true, "pool": pool}))),
+                Err(e) => Err(err_json(StatusCode::BAD_REQUEST, e.to_string())),
+            }
+        }
+        "chatgpt/wake" => {
+            require(&m, post)?;
+            match super::wake::wake_now(&s).await {
+                Ok(results) => Ok(json_resp(StatusCode::OK, json!({"ok": true, "results": results, "accounts": s.siwc.list().unwrap_or_default()}))),
                 Err(e) => Err(err_json(StatusCode::BAD_REQUEST, e.to_string())),
             }
         }
@@ -277,6 +284,7 @@ fn overview(s: &Shared) -> Response {
             "pickerHiddenLevels": super::cloudcode::picker_hidden_levels(&cfg),
             "chatgptAccounts": s.siwc.list().unwrap_or_default(),
             "chatgptPool": s.siwc.pool_config().unwrap_or_default(),
+            "chatgptWakeModel": super::wake::wake_model(&cfg, &s.siwc.pool_config().map(|c| c.wake_model).unwrap_or_default()).id,
             "summary": s.telemetry.summary(60),
         }),
     )

@@ -159,7 +159,7 @@ async fn pool_round_robin_sticky() {
     let dir = tempfile::tempdir().unwrap();
     let m = manager(&dir);
     seed(&m, vec![account("a", 1, true), account("b", 2, false), account("c", 3, false)]);
-    m.set_pool_config(PoolConfig { strategy: "round-robin".into(), sticky_limit: 2 }).unwrap();
+    m.set_pool_config(PoolConfig { strategy: "round-robin".into(), sticky_limit: 2, ..Default::default() }).unwrap();
     let none = HashSet::new();
     let mut picks = vec![];
     for _ in 0..6 {
@@ -358,4 +358,36 @@ async fn cancel_sign_in() {
     let st = m.sign_in_status();
     assert!(matches!(st.status.as_str(), "cancelled" | "error"), "{st:?}");
     assert!(!m.cancel_sign_in());
+}
+
+#[test]
+fn wake_idle_detection() {
+    let usage = |session: f64, weekly_left: f64, reached: bool| {
+        let mut u = ChatGPTAccountUsage { status: "ok".into(), limit_reached: reached, ..Default::default() };
+        u.quotas.insert("session".into(), QuotaWindow { used_pct: session, remaining_pct: 100.0 - session, ..Default::default() });
+        u.quotas.insert("weekly".into(), QuotaWindow { remaining_pct: weekly_left, ..Default::default() });
+        u
+    };
+    assert!(session_window_idle(&usage(0.0, 50.0, false)));
+    assert!(!session_window_idle(&usage(1.0, 50.0, false)));
+    assert!(!session_window_idle(&usage(0.0, 0.0, false)));
+    assert!(!session_window_idle(&usage(0.0, 50.0, true)));
+    let mut unknown = usage(0.0, 50.0, false);
+    unknown.status = "unavailable".into();
+    assert!(!session_window_idle(&unknown));
+    assert!(!session_window_idle(&ChatGPTAccountUsage { status: "ok".into(), ..Default::default() }));
+}
+
+#[test]
+fn wake_running_window_detection() {
+    let now = chrono::Utc::now();
+    let w = |reset: chrono::DateTime<chrono::Utc>| QuotaWindow { reset_at: reset.to_rfc3339(), window_seconds: 18000, ..Default::default() };
+    let ms = now.timestamp_millis();
+    // Idle: reset is a full window away.
+    assert!(!window_already_running(&w(now + chrono::Duration::seconds(18000)), ms));
+    // Woken 5 minutes ago and still 0%: the reset stays fixed.
+    assert!(window_already_running(&w(now + chrono::Duration::seconds(18000 - 300)), ms));
+    // Unknown or past reset: not proof of a running window.
+    assert!(!window_already_running(&QuotaWindow::default(), ms));
+    assert!(!window_already_running(&w(now - chrono::Duration::seconds(10)), ms));
 }
