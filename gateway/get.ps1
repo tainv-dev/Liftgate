@@ -1,6 +1,6 @@
 # liftgate one-liner installer (Windows PowerShell).
 #
-#   irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
+#   irm https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.ps1 | iex
 #
 # Downloads the latest release binary (no Rust needed), installs the background
 # service + Antigravity integration and the Liftgate Studio plugin. Antigravity
@@ -12,7 +12,7 @@
 #   $env:LIFTGATE_SKIP_CHECKSUM=1 skip SHA-256 verification (NOT recommended)
 
 $ErrorActionPreference = "Stop"
-$Repo = "tainguyenwork9/Liftgate"
+$Repo = "tainv-dev/Liftgate"
 $BinDir = Join-Path $env:LOCALAPPDATA "liftgate\bin"
 $BinPath = Join-Path $BinDir "liftgate.exe"
 

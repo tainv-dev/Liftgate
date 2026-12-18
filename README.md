@@ -46,7 +46,7 @@ Section 6 of [Antigravity's Additional Terms](https://antigravity.google/terms/)
 You need [Rust](https://rustup.rs). Node.js is only needed for the optional Antigravity IDE extension.
 
 ```powershell
-git clone https://github.com/tainguyenwork9/Liftgate.git
+git clone https://github.com/tainv-dev/Liftgate.git
 cd Liftgate
 powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
 ```
@@ -70,7 +70,7 @@ The variables are set only while the gateway runs. `liftgate stop` removes them,
 ### Linux and macOS, from source
 
 ```bash
-git clone https://github.com/tainguyenwork9/Liftgate.git && cd Liftgate/gateway
+git clone https://github.com/tainv-dev/Liftgate.git && cd Liftgate/gateway
 ./install.sh              # or: make setup
 ```
 
@@ -78,14 +78,14 @@ On Linux the gateway runs as a systemd user service; on macOS it runs as a Launc
 
 ### Prebuilt binaries
 
-Install or update without a toolchain from the [latest release](https://github.com/tainguyenwork9/Liftgate/releases/latest). The script checks the SHA-256 checksum and can update a running Liftgate:
+Install or update without a toolchain from the [latest release](https://github.com/tainv-dev/Liftgate/releases/latest). The script checks the SHA-256 checksum and can update a running Liftgate:
 
 ```powershell
-irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
+irm https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.ps1 | iex
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.sh | bash
 ```
 
 ### Upgrading from MoonAGY
@@ -231,6 +231,6 @@ When you report a problem with a provider or an Antigravity version, include the
 
 ## Credits and license
 
-Liftgate is maintained by [tainguyenwork9](https://github.com/tainguyenwork9). It started as a Rust rewrite of MoonAGY by [moonio.vn](https://moonio.vn). The opt-in Orchestrator/Executor support was first contributed to MoonAGY by [MinhBienK2](https://github.com/MinhBienK2).
+Liftgate is maintained by [tainv-dev](https://github.com/tainv-dev). It started as a Rust rewrite of MoonAGY by [moonio.vn](https://moonio.vn). The opt-in Orchestrator/Executor support was first contributed to MoonAGY by [MinhBienK2](https://github.com/MinhBienK2).
 
 Released under the [MIT License](./LICENSE).

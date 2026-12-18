@@ -3,7 +3,7 @@ set -euo pipefail
 
 # liftgate one-liner installer (Linux / macOS).
 #
-#   curl -fsSL https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.sh | bash
 #
 # Downloads the latest release binary (no Rust toolchain needed), installs the
 # background service + Antigravity integration (App 2.0, IDE, CLI), and the
@@ -15,7 +15,7 @@ set -euo pipefail
 #   LIFTGATE_BIN_DIR         install dir (default: ~/.local/bin)
 #   LIFTGATE_SKIP_CHECKSUM=1 skip SHA-256 verification (NOT recommended)
 
-REPO="tainguyenwork9/Liftgate"
+REPO="tainv-dev/Liftgate"
 BIN_DIR="${LIFTGATE_BIN_DIR:-${HOME}/.local/bin}"
 BIN_PATH="${BIN_DIR}/liftgate"
 

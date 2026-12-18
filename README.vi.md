@@ -50,7 +50,7 @@ Mục 6 trong [Điều khoản bổ sung của Antigravity](https://antigravity.
 Cần [Rust](https://rustup.rs). Node.js chỉ cần nếu bạn muốn cài extension cho Antigravity IDE.
 
 ```powershell
-git clone https://github.com/tainguyenwork9/Liftgate.git
+git clone https://github.com/tainv-dev/Liftgate.git
 cd Liftgate
 powershell -ExecutionPolicy Bypass -File .\scripts\build-and-install.ps1
 ```
@@ -74,7 +74,7 @@ Các biến này chỉ được đặt khi gateway đang chạy. `liftgate stop`
 ### Linux và macOS, từ mã nguồn
 
 ```bash
-git clone https://github.com/tainguyenwork9/Liftgate.git && cd Liftgate/gateway
+git clone https://github.com/tainv-dev/Liftgate.git && cd Liftgate/gateway
 ./install.sh              # hoặc: make setup
 ```
 
@@ -82,14 +82,14 @@ Trên Linux, gateway chạy dưới dạng systemd user service; trên macOS, d�
 
 ### Bản dựng sẵn
 
-Cài hoặc cập nhật mà không cần Rust, từ [bản phát hành mới nhất](https://github.com/tainguyenwork9/Liftgate/releases/latest). Script kiểm tra mã SHA-256 và cập nhật được cả khi Liftgate đang chạy:
+Cài hoặc cập nhật mà không cần Rust, từ [bản phát hành mới nhất](https://github.com/tainv-dev/Liftgate/releases/latest). Script kiểm tra mã SHA-256 và cập nhật được cả khi Liftgate đang chạy:
 
 ```powershell
-irm https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.ps1 | iex
+irm https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.ps1 | iex
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tainguyenwork9/Liftgate/main/gateway/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tainv-dev/Liftgate/main/gateway/get.sh | bash
 ```
 
 ### Nâng cấp từ MoonAGY
@@ -235,6 +235,6 @@ Khi báo lỗi với một provider hoặc một phiên bản Antigravity, hãy 
 
 ## Ghi công và giấy phép
 
-Liftgate do [tainguyenwork9](https://github.com/tainguyenwork9) duy trì. Dự án bắt đầu là bản viết lại bằng Rust của MoonAGY do [moonio.vn](https://moonio.vn) phát triển. Phần hỗ trợ Orchestrator/Executor (tuỳ chọn) ban đầu do [MinhBienK2](https://github.com/MinhBienK2) đóng góp cho MoonAGY.
+Liftgate do [tainv-dev](https://github.com/tainv-dev) duy trì. Dự án bắt đầu là bản viết lại bằng Rust của MoonAGY do [moonio.vn](https://moonio.vn) phát triển. Phần hỗ trợ Orchestrator/Executor (tuỳ chọn) ban đầu do [MinhBienK2](https://github.com/MinhBienK2) đóng góp cho MoonAGY.
 
 Phát hành theo [giấy phép MIT](./LICENSE).

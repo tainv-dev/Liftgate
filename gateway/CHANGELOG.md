@@ -248,11 +248,11 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
   translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
   injection, loopback-only security model.
 
-[2.0.4]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.3...v2.0.4
-[2.0.3]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.2...v2.0.3
-[2.0.2]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.1...v2.0.2
-[2.0.1]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.0...v2.0.1
-[2.0.0]: https://github.com/tainguyenwork9/Liftgate/releases/tag/v2.0.0
+[2.0.4]: https://github.com/tainv-dev/Liftgate/compare/v2.0.3...v2.0.4
+[2.0.3]: https://github.com/tainv-dev/Liftgate/compare/v2.0.2...v2.0.3
+[2.0.2]: https://github.com/tainv-dev/Liftgate/compare/v2.0.1...v2.0.2
+[2.0.1]: https://github.com/tainv-dev/Liftgate/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/tainv-dev/Liftgate/releases/tag/v2.0.0
 [1.3.0]: https://moonio.vn/moonagy/compare/v1.2.0...v1.3.0
 [1.2.0]: https://moonio.vn/moonagy/compare/v1.0.1...v1.2.0
 [1.0.1]: https://moonio.vn/moonagy/releases/tag/v1.0.1
