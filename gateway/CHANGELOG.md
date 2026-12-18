@@ -4,7 +4,7 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [2.0.4] - 2026-12-18
 
 ### Added
 - Remove the Liftgate Studio plugin without uninstalling Liftgate:
@@ -248,6 +248,7 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
   translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
   injection, loopback-only security model.
 
+[2.0.4]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/tainguyenwork9/Liftgate/compare/v2.0.0...v2.0.1
