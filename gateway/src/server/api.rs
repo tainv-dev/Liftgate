@@ -133,7 +133,11 @@ async fn route_request(s: Shared, route: &str, m: Method, req: Request) -> ApiRe
             struct Body {
                 cancel: bool,
             }
-            let body: Body = decode(req, 1024, "invalid JSON body").await?;
+            // An empty body means "remove"; anything else must parse, so a
+            // malformed cancel request is never taken as a removal.
+            let raw = read_body(req.into_body(), 1024).await?;
+            let body: Body =
+                if raw.iter().all(u8::is_ascii_whitespace) { Body::default() } else { serde_json::from_slice(&raw).map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid JSON body"))? };
             let home = &s.env.home;
             if body.cancel {
                 let cancelled = antigravity::plugin::cancel_removal(home);

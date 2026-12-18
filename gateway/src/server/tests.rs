@@ -1365,3 +1365,177 @@ async fn plugin_uninstall_endpoint() {
     let r: Value = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).json(&json!({"cancel": true})).send().await.unwrap().json().await.unwrap();
     assert_eq!(r["cancelled"], false);
 }
+
+#[tokio::test]
+async fn wake_and_plugin_routes_accept_an_empty_body() {
+    let ts = start(vec![], |_| {}, |_| {}).await;
+    let c = reqwest::Client::new();
+    // No accounts: nothing to wake, and no model is needed.
+    let r: Value = c.post(format!("{}/api/v1/chatgpt/wake", ts.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["results"], json!([]), "{r}");
+    let r = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    // A malformed cancel is rejected, never taken as a removal.
+    let r = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).body(r#"{"cancel":"yes"}"#).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    // Cross-site browser requests are refused like every admin route.
+    let r = c.post(format!("{}/api/v1/plugin/uninstall", ts.base)).header("sec-fetch-site", "cross-site").send().await.unwrap();
+    assert_eq!(r.status(), 403);
+}
+
+/// Load test (not part of `cargo test`): gateway overhead on top of a local
+/// upstream, unary and streaming, with a long conversation to translate.
+/// Run: cargo test --release perf_gateway_overhead -- --ignored --nocapture
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore]
+async fn perf_gateway_overhead() {
+    let mock = spawn(anthropic_mock()).await;
+    let ts = start(
+        vec![anthropic_provider("anth", &mock, model("claude-perf", "claude-perf", &["text"]))],
+        |c| {
+            c.guardrails.max_requests_per_minute = 1_000_000;
+            c.guardrails.max_concurrent = 1_000;
+        },
+        |_| {},
+    )
+    .await;
+    // ~60 turns, ~120 KB: a realistic agent history to translate per request.
+    let turns: Vec<Value> =
+        (0..60).map(|i| json!({"role": if i % 2 == 0 { "user" } else { "model" }, "parts": [{"text": format!("turn {i}: {}", "lorem ipsum dolor sit amet ".repeat(75))}]})).collect();
+    let big = json!({"contents": turns, "systemInstruction": {"parts": [{"text": "You are a coding agent. ".repeat(200)}]}}).to_string();
+    let c = reqwest::Client::builder().pool_max_idle_per_host(256).build().unwrap();
+
+    async fn run(c: &reqwest::Client, url: String, body: String, n: usize, conc: usize, direct: bool) -> (Vec<f64>, f64, usize) {
+        let sem = Arc::new(tokio::sync::Semaphore::new(conc));
+        let t0 = std::time::Instant::now();
+        let mut tasks = vec![];
+        for _ in 0..n {
+            let (c, url, body, sem) = (c.clone(), url.clone(), body.clone(), sem.clone());
+            tasks.push(tokio::spawn(one_request(c, url, body, sem, direct)));
+        }
+        let mut lat = vec![];
+        let mut errors = 0;
+        for t in tasks {
+            match t.await.unwrap() {
+                Some(ms) => lat.push(ms),
+                None => errors += 1,
+            }
+        }
+        lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        (lat, t0.elapsed().as_secs_f64(), errors)
+    }
+    async fn one_request(c: reqwest::Client, url: String, body: String, sem: Arc<tokio::sync::Semaphore>, direct: bool) -> Option<f64> {
+        let _p = sem.acquire().await.unwrap();
+        let t = std::time::Instant::now();
+        let mut rb = c.post(&url).body(body);
+        if direct {
+            rb = rb.header("x-api-key", "sk-secret-unit-test");
+        }
+        let r = rb.send().await.ok()?;
+        let ok = r.status().is_success();
+        let _ = r.bytes().await.ok()?;
+        ok.then(|| t.elapsed().as_secs_f64() * 1000.0)
+    }
+    let pct = |v: &[f64], p: f64| if v.is_empty() { f64::NAN } else { v[((v.len() as f64 - 1.0) * p).round() as usize] };
+    let report = |name: &str, (lat, secs, errors): (Vec<f64>, f64, usize)| {
+        println!(
+            "{name:<34} n={:<5} err={errors:<3} {:>7.0} req/s  p50 {:>6.2} ms  p95 {:>6.2} ms  p99 {:>6.2} ms",
+            lat.len() + errors,
+            (lat.len() + errors) as f64 / secs,
+            pct(&lat, 0.5),
+            pct(&lat, 0.95),
+            pct(&lat, 0.99)
+        );
+        errors
+    };
+    let anth_body = json!({"model": "claude-perf", "max_tokens": 64, "messages": [{"role": "user", "content": "ping"}]}).to_string();
+    let small = PROBE_BODY.to_string();
+    let unary = format!("{}/v1beta/models/claude-perf:generateContent", ts.base);
+    let stream = format!("{}/v1beta/models/claude-perf:streamGenerateContent?alt=sse", ts.base);
+    // Warm up connections and caches.
+    let _ = run(&c, unary.clone(), small.clone(), 200, 16, false).await;
+
+    let mut errors = 0;
+    errors += report("upstream direct (baseline)", run(&c, format!("{mock}/v1/messages"), anth_body, 2000, 32, true).await);
+    errors += report("gateway unary, small", run(&c, unary.clone(), small.clone(), 2000, 32, false).await);
+    errors += report("gateway stream, small", run(&c, stream.clone(), small.clone(), 2000, 32, false).await);
+    errors += report("gateway unary, 120 KB history", run(&c, unary.clone(), big.clone(), 1000, 32, false).await);
+    errors += report("gateway stream, 120 KB history", run(&c, stream.clone(), big.clone(), 1000, 32, false).await);
+    errors += report("gateway unary, small, 1 at a time", run(&c, unary.clone(), small.clone(), 500, 1, false).await);
+    errors += report("gateway unary, small, 128 at once", run(&c, unary, small, 4000, 128, false).await);
+    let h = format!("{}/healthz", ts.base);
+    let t = std::time::Instant::now();
+    for _ in 0..1000 {
+        c.get(&h).send().await.unwrap().bytes().await.unwrap();
+    }
+    println!("{:<34} {:>7.3} ms per request", "healthz (sequential)", t.elapsed().as_secs_f64());
+    let o = format!("{}/api/v1/overview", ts.base);
+    let t = std::time::Instant::now();
+    for _ in 0..200 {
+        c.get(&o).send().await.unwrap().bytes().await.unwrap();
+    }
+    println!("{:<34} {:>7.3} ms per request (after ~14k requests)", "overview (sequential)", t.elapsed().as_secs_f64() * 5.0);
+    assert_eq!(errors, 0, "every request must succeed under load");
+}
+
+/// UI sandbox (not part of `cargo test`): a gateway with fake providers and
+/// ChatGPT accounts on mocks and a sandboxed HOME, for driving Liftgate
+/// Studio in a browser without touching the real machine. Prints its URL
+/// and serves for LIFTGATE_UI_SANDBOX_SECS (default 900).
+/// Run: cargo test --release ui_sandbox_gateway -- --ignored --nocapture
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn ui_sandbox_gateway() {
+    let anth = spawn(anthropic_mock()).await;
+    let future = (chrono::Utc::now() + chrono::Duration::hours(2)).timestamp();
+    let codex = spawn(
+        axum::Router::new()
+            .route("/responses", post(|| async { ([(header::CONTENT_TYPE, "text/event-stream")], codex_sse("OK")).into_response() }))
+            .route(
+                "/usage",
+                axum::routing::get(move |headers: HeaderMap| async move {
+                    let idle = headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer tok-b");
+                    let (used, reset) = if idle { (0, chrono::Utc::now().timestamp() + 18000) } else { (42, future) };
+                    axum::Json(json!({"plan_type": "plus", "rate_limit": {"primary_window": {"used_percent": used, "limit_window_seconds": 18000, "reset_at": reset}, "secondary_window": {"used_percent": 12, "reset_at": future + 86400}}}))
+                }),
+            ),
+    )
+    .await;
+    let (cb, cu) = (codex.clone(), format!("{codex}/usage"));
+    let mut sub = codex_provider("gpt-6.3-astra");
+    let base_model = sub.models[0].clone();
+    sub.models.push(ModelConfig { id: "gpt-6-luna".into(), alias: "gpt-6-luna".into(), name: "gpt-6-luna".into(), enabled: false, ..base_model });
+    let ts = start(
+        vec![anthropic_provider("anth", &anth, model("claude-ui", "claude-ui", &["text", "image"])), sub],
+        |c| c.guardrails.max_requests_per_minute = 10_000,
+        move |m| {
+            m.codex_base_url = cb;
+            m.codex_usage_url = cu;
+            m.issuer = "http://127.0.0.1:9".into();
+        },
+    )
+    .await;
+    let mut a = codex_account("acct-a", "tok-a", 1);
+    a.email = "plus-a@example.test".into();
+    a.plan_type = "plus".into();
+    let mut b = codex_account("acct-b", "tok-b", 2);
+    b.email = "team-b@example.test".into();
+    b.plan_type = "team".into();
+    ts.state
+        .siwc
+        .mutate_accounts(|accs| {
+            *accs = vec![a, b];
+            Ok(())
+        })
+        .unwrap();
+    std::fs::create_dir_all(ts.state.env.home.join(".gemini/config/plugins/liftgate")).unwrap();
+    // Some traffic for the Usage and Activity views.
+    let c = reqwest::Client::new();
+    for m in ["claude-ui", "gpt-6.3-astra", "claude-ui"] {
+        let _ = c.post(format!("{}/v1beta/models/{m}:generateContent", ts.base)).body(PROBE_BODY).send().await;
+    }
+    println!("UI_SANDBOX_URL={}", ts.base);
+    println!("UI_SANDBOX_HOME={}", ts.state.env.home.display());
+    let secs = std::env::var("LIFTGATE_UI_SANDBOX_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(900);
+    tokio::time::sleep(Duration::from_secs(secs)).await;
+}

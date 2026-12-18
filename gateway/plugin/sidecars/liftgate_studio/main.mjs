@@ -3721,7 +3721,7 @@ function renderChatGPTAccounts() {
       (cooling && !a.disabled ? '<button type="button" class="btn btn-sm cgpt-reset" data-id="' + esc(a.id) + '">Reset</button>' : '') +
       (a.status === 'reauth_required' ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">Re-auth</button>' : '') +
       (Number(a.requestCount) ? '<span class="badge b-gray" title="Requests served this session">' + Number(a.requestCount) + ' req</span>' : '') +
-      (Number(a.lastWakeAt) ? '<span class="badge b-gray" title="A wake-up request started this account\'s 5-hour window">woken ' + esc(new Date(Number(a.lastWakeAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '</span>' : '') +
+      (Number(a.lastWakeAt) ? '<span class="badge b-gray" title="A wake-up request started the 5-hour window of this account">woken ' + esc(new Date(Number(a.lastWakeAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + '</span>' : '') +
       '<span class="spacer"></span>' +
       '<button type="button" class="icon-btn sm cgpt-up" data-i="' + i + '" title="Move up (higher priority)" aria-label="Move account up" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
       '<button type="button" class="icon-btn sm cgpt-down" data-i="' + i + '" title="Move down" aria-label="Move account down" ' + (i === list.length - 1 ? 'disabled' : '') + '>↓</button>' +
@@ -4027,9 +4027,9 @@ function init() {
     } catch (err) { toast('Pool update failed: ' + err.message, 'err'); }
   };
   $('#btn-plugin-remove').onclick = async (e) => {
+    const btn = e.currentTarget; // currentTarget is null once the handler awaits
     const ok = await confirmDialog('Remove Liftgate Studio from Antigravity? The gateway and routing keep running. While Antigravity is open the removal waits, and finishes when you close it.', 'Remove plugin');
     if (!ok) return;
-    const btn = e.currentTarget;
     btn.disabled = true;
     try {
       const r = await api('/api/plugin/uninstall', 'POST', {});

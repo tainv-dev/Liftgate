@@ -61,12 +61,16 @@ impl SiwcManager {
     /// An account is checked again only after its window resets, so a
     /// running window costs at most one quota lookup per reset.
     pub async fn wake_idle_accounts(&self, model: &WakeModel) -> Result<Vec<WakeResult>> {
+        let accounts = self.read_store()?.accounts;
+        let eligible: Vec<_> = accounts.iter().filter(|a| !a.disabled && a.status != "reauth_required" && !a.access_token.is_empty() && normalize_auth_mode(&a.auth_mode) == AUTH_MODE_CODEX).collect();
+        if eligible.is_empty() {
+            return Ok(vec![]); // Nothing to wake: no need for a model either.
+        }
         if model.id.trim().is_empty() {
             bail!("no enabled ChatGPT subscription model to send the wake-up request with");
         }
-        let accounts = self.read_store()?.accounts;
         let mut out = vec![];
-        for a in accounts.iter().filter(|a| !a.disabled && a.status != "reauth_required" && !a.access_token.is_empty() && normalize_auth_mode(&a.auth_mode) == AUTH_MODE_CODEX) {
+        for a in eligible {
             if self.pool_state.lock().get(&a.id).is_some_and(|st| st.wake_after > self.now_ms()) {
                 continue;
             }

@@ -4,6 +4,20 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
+## [2.0.5] - 2026-12-18
+
+### Fixed
+- Liftgate Studio did not load in 2.0.3 and 2.0.4: a stray quote in the
+  wake-up badge broke the panel's whole script, so it stayed on
+  "Connecting…". CI now checks the page script Studio actually serves
+  (`scripts/check-studio.mjs`), not just `main.mjs`.
+- **Advanced → Remove plugin from Antigravity** did nothing after you
+  confirmed it.
+- `POST /api/v1/plugin/uninstall` accepts an empty body (remove) and refuses
+  malformed JSON instead of taking it as a removal.
+- **Wake idle accounts now** with no ChatGPT accounts reports nothing to
+  wake instead of a missing-model error.
+
 ## [2.0.4] - 2026-12-18
 
 ### Added
@@ -248,6 +262,7 @@ All notable changes to **Liftgate** (named MoonAGY before 2.0) are documented he
   translation, MoonAGY Studio sidecar, MCP telemetry, CloudCode catalog
   injection, loopback-only security model.
 
+[2.0.5]: https://github.com/tainv-dev/Liftgate/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/tainv-dev/Liftgate/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/tainv-dev/Liftgate/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/tainv-dev/Liftgate/compare/v2.0.1...v2.0.2
